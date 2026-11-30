@@ -22,6 +22,8 @@ struct Page {
     title: String,
     /// Ruwe inhoud na frontmatter.
     body: String,
+    /// V6: true voor .xml-bestanden (ArchiMate-exchange-XML), geen markdown-pagina.
+    is_xml: bool,
 }
 
 /// Boom voor de zijkbalt: mappen -> kinderen (mappen en pagina's).
@@ -120,6 +122,17 @@ impl Wiki {
             };
             if path.is_dir() {
                 self.walk(&path, &rel_child, out);
+            } else if is_xml(&name) {
+                if let Ok(raw) = fs::read_to_string(&path) {
+                    let slug = stem(&name);
+                    out.push(Page {
+                        rel_path: rel_child,
+                        slug: slug.clone(),
+                        title: slug,
+                        body: raw,
+                        is_xml: true,
+                    });
+                }
             } else if is_markdown(&name) {
                 if let Ok(raw) = fs::read_to_string(&path) {
                     let (fm, body) = split_frontmatter(&raw);
@@ -129,7 +142,7 @@ impl Wiki {
                         .and_then(fm_title)
                         .or_else(|| first_heading(body))
                         .unwrap_or_else(|| slug.clone());
-                    out.push(Page { rel_path: rel_child, slug, title, body: body.to_string() });
+                    out.push(Page { rel_path: rel_child, slug, title, body: body.to_string(), is_xml: false });
                 }
             }
         }
@@ -188,6 +201,20 @@ impl Wiki {
 
 fn is_markdown(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".md") || name.to_ascii_lowercase().ends_with(".markdown")
+}
+
+/// V6: .xml-bestanden worden als mogelijke ArchiMate-modellen meegelezen.
+fn is_xml(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".xml")
+}
+
+/// V6: ruwe snuif-check of XML als ArchiMate-exchange-model herkend kan worden.
+/// Herkent de Open Group-exchange-namespace en Archi's EMF-typen (archimate:...).
+fn looks_like_archimate(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    lower.contains("xsd/archimate")
+        || lower.contains("archimate:")
+        || (lower.contains("<view") && lower.contains("xsi:type"))
 }
 
 fn stem(name: &str) -> String {
@@ -691,10 +718,12 @@ fn tree_html(node: &DirNode, current: &str) -> String {
     });
     for p in pages {
         let active = if p.rel_path == current { " class=\"active\"" } else { "" };
+        let icon = if p.is_xml { "🗺 " } else { "" };
         h.push_str(&format!(
-            "<li><a href=\"/page/{}\"{}>{}</a></li>",
+            "<li><a href=\"/page/{}\"{}>{}{}</a></li>",
             url_encode(&p.rel_path),
             active,
+            icon,
             esc_html(&p.title)
         ));
     }
@@ -832,6 +861,72 @@ fn render_page(wiki: &Wiki, pages: &[Page], tree: &DirNode, page: &Page, git_bad
     )
 }
 
+/// V6: ArchiMate-exchange-XML (.xml in de wikimap) als diagram-pagina.
+/// Kan de XML niet als ArchiMate herkend worden, dan volgt een nette code-weergave.
+fn render_archimate_page(
+    wiki: &Wiki,
+    tree: &DirNode,
+    page: &Page,
+    git_badge: &str,
+) -> String {
+    let rel_dir = dir_of(&page.rel_path);
+    let raw_url = format!("/raw/{}", url_encode(&page.rel_path));
+    let content = if looks_like_archimate(&page.body) {
+        format!(
+            "<div id=\"content\"><h1>🗺 {}</h1>\
+<p>ArchiMate-model (exchange-XML). De views worden in de browser gerenderd.</p>\
+<div id=\"archimate-views\" data-src=\"{}\">\
+<p style=\"color:#c33\">ArchiMate-renderen mislukt: JavaScript staat uit, of <code>assets/archimate-renderer.min.js</code> ontbreekt.</p>\
+</div>\
+<script src=\"/assets/archimate-renderer.min.js\"></script>\
+<script>(function(){{\
+var box=document.getElementById('archimate-views');\
+box.textContent='Model laden…';\
+fetch(box.dataset.src).then(function(r){{return r.text();}}).then(function(xml){{\
+var rd=new window.ArchiMateRenderer.ArchiMateRenderer();\
+rd.loadXml(xml);\
+var views=rd.getViews();\
+box.textContent='';\
+views.forEach(function(v){{\
+var h=document.createElement('h2');\
+h.textContent=v.name||v.id||'View';\
+var d=document.createElement('div');\
+d.className='archimate-view';\
+d.style.cssText='overflow-x:auto;border:1px solid var(--border,#ccc);border-radius:8px;padding:12px;margin:12px 0';\
+var svg=rd.renderView(v);\
+d.innerHTML=svg;\
+var s=d.querySelector('svg');\
+if(s){{s.removeAttribute('width');s.removeAttribute('height');s.style.maxWidth='100%';s.style.height='auto';}}\
+box.appendChild(h);box.appendChild(d);\
+}});\
+}}).catch(function(err){{\
+box.innerHTML='<p style=\"color:#c33\">ArchiMate-renderen mislukt: '+String(err)+'</p>';\
+}});\
+}})();</script></div>"
+            ,
+            esc_html(&page.title),
+            raw_url
+        )
+    } else {
+        format!(
+            "<div id=\"content\"><h1>{}</h1>\
+<p>Dit XML-bestand lijkt geen ArchiMate-exchange-model; hier is de ruwe inhoud:</p>\
+<pre><code>{}</code></pre></div>",
+            esc_html(&page.title),
+            esc_html(&page.body)
+        )
+    };
+    page_shell(
+        &wiki.root.display().to_string(),
+        git_badge,
+        breadcrumbs(Some(&page.rel_path)),
+        &new_link_html(rel_dir),
+        tree,
+        &page.rel_path,
+        content,
+    )
+}
+
 fn render_dir(wiki: &Wiki, pages: &[Page], tree: &DirNode, dir_rel: &str, git_badge: &str) -> Option<String> {
     let wanted = if dir_rel.is_empty() {
         "index.md".to_string()
@@ -874,9 +969,11 @@ fn render_dir(wiki: &Wiki, pages: &[Page], tree: &DirNode, dir_rel: &str, git_ba
     let mut pgs: Vec<&Page> = node.pages.iter().collect();
     pgs.sort_by_key(|p| p.title.to_lowercase());
     for p in pgs {
+        let icon = if p.is_xml { "🗺" } else { "📄" };
         list.push_str(&format!(
-            "<a href=\"/page/{}\">📄 {}</a>",
+            "<a href=\"/page/{}\">{} {}</a>",
             url_encode(&p.rel_path),
+            icon,
             esc_html(&p.title)
         ));
     }
@@ -903,9 +1000,11 @@ fn render_dir(wiki: &Wiki, pages: &[Page], tree: &DirNode, dir_rel: &str, git_ba
 fn render_start(wiki: &Wiki, pages: &[Page], tree: &DirNode, git_badge: &str) -> String {
     let mut list = String::new();
     for p in pages.iter().take(200) {
+        let icon = if p.is_xml { "🗺" } else { "📄" };
         list.push_str(&format!(
-            "<a href=\"/page/{}\">📄 {} <small>{}</small></a>",
+            "<a href=\"/page/{}\">{} {} <small>{}</small></a>",
             url_encode(&p.rel_path),
+            icon,
             esc_html(&p.title),
             esc_html(&p.rel_path)
         ));
@@ -920,7 +1019,7 @@ fn render_start(wiki: &Wiki, pages: &[Page], tree: &DirNode, git_badge: &str) ->
 }
 
 fn render_search(wiki: &Wiki, tree: &DirNode, q: &str, git_badge: &str) -> String {
-    let pages = wiki.scan().0;
+    let pages: Vec<Page> = wiki.scan().0.into_iter().filter(|p| !p.is_xml).collect();
     let hits = search(&pages, q);
     let results = if q.trim().is_empty() {
         "<p>Typ een zoekterm in het zoekveld.</p>".to_string()
@@ -996,6 +1095,23 @@ fn safe_rel(rel: &str) -> Option<String> {
         }
     }
     if !is_markdown(&rel) {
+        return None;
+    }
+    Some(rel)
+}
+
+/// V6: pad-validatie voor .xml-bestanden (zelfde regels als safe_rel, andere extensie).
+fn safe_xml_rel(rel: &str) -> Option<String> {
+    let rel = rel.trim().replace('\\', "/");
+    if rel.is_empty() || rel.starts_with('/') {
+        return None;
+    }
+    for part in rel.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.starts_with('.') {
+            return None;
+        }
+    }
+    if !is_xml(&rel) {
         return None;
     }
     Some(rel)
@@ -1189,19 +1305,43 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
     let path = full.split('?').next().unwrap_or("/").to_string();
     let query_str = full.split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default();
 
-    // Statische bestanden (V4: mermaid-bibliotheek), vanuit de map waar de server draait.
+    // Statische bestanden (V4: mermaid; V6: generieke assets), vanuit de map waar de server draait.
     if method == "GET" || method == "HEAD" {
-        if path == "/assets/mermaid.min.js" {
-            match std::env::current_dir()
-                .ok()
-                .and_then(|cwd| fs::read(cwd.join("assets/mermaid.min.js")).ok())
-            {
-                Some(js) => {
-                    respond_asset(stream, "200 OK", "application/javascript; charset=utf-8", &js);
-                    return;
+        if let Some(rest) = path.strip_prefix("/assets/") {
+            // Alleen nette bestandsnamen: geen traversal, geen subpaden, geen verborgen bestanden.
+            let ok = !rest.is_empty()
+                && !rest.contains("..")
+                && !rest.contains('/')
+                && !rest.contains('\\')
+                && !rest.starts_with('.');
+            let ctype = match rest.rsplit('.').next() {
+                Some("js") => Some("application/javascript; charset=utf-8"),
+                Some("css") => Some("text/css; charset=utf-8"),
+                Some("xml") => Some("application/xml; charset=utf-8"),
+                Some("svg") => Some("image/svg+xml"),
+                Some("png") => Some("image/png"),
+                Some("json") => Some("application/json; charset=utf-8"),
+                _ => None,
+            };
+            match (ok, ctype) {
+                (true, Some(ct)) => {
+                    let file = std::env::current_dir()
+                        .ok()
+                        .and_then(|cwd| fs::read(cwd.join("assets").join(rest)).ok());
+                    match file {
+                        Some(body) => {
+                            respond_asset(stream, "200 OK", ct, &body);
+                            return;
+                        }
+                        None => {
+                            let msg = format!("assets/{} ontbreekt (start de server vanuit de projectmap)", rest);
+                            respond(stream, "404 Not Found", "text/plain; charset=utf-8", msg.as_bytes());
+                            return;
+                        }
+                    }
                 }
-                None => {
-                    respond(stream, "404 Not Found", "text/plain; charset=utf-8", b"assets/mermaid.min.js ontbreekt (start de server vanuit de projectmap)");
+                _ => {
+                    respond(stream, "404 Not Found", "text/plain; charset=utf-8", b"ongeldig asset-pad");
                     return;
                 }
             }
@@ -1232,6 +1372,12 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
         ("GET", p) if p.starts_with("/page/") => {
             let rel = url_decode(p.strip_prefix("/page/").unwrap_or(""));
             match pages.iter().find(|pg| pg.rel_path == rel) {
+                Some(pg) if pg.is_xml => respond(
+                    stream,
+                    "200 OK",
+                    "text/html; charset=utf-8",
+                    render_archimate_page(wiki, &tree, pg, &badge).as_bytes(),
+                ),
                 Some(pg) => respond(
                     stream,
                     "200 OK",
@@ -1259,6 +1405,29 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                     "404 Not Found",
                     "text/html; charset=utf-8",
                     b"<!doctype html><meta charset=\"utf-8\"><body><h1>404</h1><p>Map bestaat niet.</p>",
+                ),
+            }
+        }
+        // V6: ruwe .xml uit de wikimap, voor ArchiMate-rendering in de browser.
+        ("GET", p) if p.starts_with("/raw/") => {
+            let rel = url_decode(p.strip_prefix("/raw/").unwrap_or(""));
+            match safe_xml_rel(&rel) {
+                Some(safe) => match fs::read(wiki.root.join(&safe)) {
+                    Ok(body) => {
+                        respond_asset(stream, "200 OK", "application/xml; charset=utf-8", &body);
+                    }
+                    Err(_) => respond(
+                        stream,
+                        "404 Not Found",
+                        "text/plain; charset=utf-8",
+                        b"XML-bestand bestaat niet.",
+                    ),
+                },
+                None => respond(
+                    stream,
+                    "400 Bad Request",
+                    "text/plain; charset=utf-8",
+                    b"Ongeldig pad.",
                 ),
             }
         }

@@ -69,6 +69,14 @@ graph TD
 - Mermaid-inhoud wordt niet als wiki-link of markdown geïnterpreteerd
 - Lukt renderen niet, of ontbreekt het bestand, dan zie je de platte diagramcode als fallback
 
+## Statische assets (V6)
+
+De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML, SVG, PNG, JSON), met padvalidatie. Gebruikt voor `mermaid.min.js` en `archimate-renderer.min.js`.
+
+## ArchiMate-exchange-XML (V6)
+
+`.xml`-bestanden in de wikimap worden gescand en verschijnen als 🗺-item in de zijkbalk en maplijsten. Is de XML een ArchiMate-model (Open Group Model Exchange-formaat of Archi-export), dan rendert de pagina alle views als SVG in de browser met `assets/archimate-renderer.min.js` (MIT, lokaal, geen CDN). Herkent de server de XML niet als ArchiMate, dan wordt de ruwe inhoud als codeblok getoond. De ruwe XML wordt geleverd via `/raw/<pad>.xml` (padgevalideerd). Eenvoudigere ArchiMate-views kun je ook als mermaid-flowchart schrijven (zie `demo-wiki/referentie/archimate.md`).
+
 ## Status
 
 - **V1** ✅: boom, sectiepagina's, markdown, wiki-links, backlinks, breadcrumbs, donker/licht thema
@@ -76,4 +84,5 @@ graph TD
 - **V3** ✅: git-integratie (branch/commit/laatste wijziging), bewerken en pagina's aanmaken
 - **V4** ✅: mermaid-diagrammen, lokaal geleverd met fallback
 - **V5** ✅: knop voor nieuwe pagina/map (formulier, pad-validatie, lege mappen tonen netjes)
+- **V6** ✅: generieke asset-route en ArchiMate-rendering via exchange-XML (PoC)
 - **Idee voor later**: export als statische site
