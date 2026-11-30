@@ -1,0 +1,1307 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+
+use pulldown_cmark::{html, Options, Parser};
+
+// ---------------------------------------------------------------------------
+// Model
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+struct Page {
+    /// Relatief pad t.o.v. de wiki-root, met `/` als scheidingsteken, bijv. `gidsen/installatie.md`.
+    rel_path: String,
+    /// Naam zonder extensie, bijv. `installatie`.
+    slug: String,
+    /// Titel uit frontmatter, anders eerste kop, anders slug.
+    title: String,
+    /// Ruwe inhoud na frontmatter.
+    body: String,
+}
+
+/// Boom voor de zijkbalt: mappen -> kinderen (mappen en pagina's).
+#[derive(Debug, Default)]
+struct DirNode {
+    subdirs: BTreeMap<String, DirNode>,
+    pages: Vec<Page>,
+}
+
+impl DirNode {
+    fn insert(&mut self, rel_dir: &str, page: Page) {
+        let mut node = self;
+        for part in rel_dir.split('/').filter(|p| !p.is_empty()) {
+            node = node.subdirs.entry(part.to_string()).or_default();
+        }
+        node.pages.push(page);
+    }
+}
+
+struct Wiki {
+    root: PathBuf,
+}
+
+// ---------------------------------------------------------------------------
+// Wiki inlezen (live, bij elk verzoek opnieuw)
+// ---------------------------------------------------------------------------
+
+/// Splitst optionele YAML-frontmatter (--- ... ---) van de inhoud.
+fn split_frontmatter(raw: &str) -> (Option<String>, &str) {
+    let rest = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    if let Some(after) = rest.strip_prefix("---") {
+        if let Some(end) = after.find("\n---") {
+            let fm = after[..end].trim().to_string();
+            let body = &after[end + 4..];
+            let body = body.strip_prefix('\n').unwrap_or(body);
+            return (Some(fm), body);
+        }
+    }
+    (None, rest)
+}
+
+fn fm_title(fm: &str) -> Option<String> {
+    for line in fm.lines() {
+        let line = line.trim();
+        if let Some(v) = line.strip_prefix("title:") {
+            return Some(v.trim().trim_matches('"').trim_matches('\'').to_string());
+        }
+    }
+    None
+}
+
+fn first_heading(body: &str) -> Option<String> {
+    for line in body.lines() {
+        let t = line.trim();
+        if t.starts_with('#') {
+            return Some(t.trim_start_matches('#').trim().to_string());
+        }
+        if !t.is_empty() && !t.starts_with("---") {
+            return None;
+        }
+    }
+    None
+}
+
+impl Wiki {
+    fn scan(&self) -> (Vec<Page>, DirNode) {
+        let mut pages = Vec::new();
+        self.walk(&self.root.clone(), "", &mut pages);
+        let mut tree = DirNode::default();
+        for p in &pages {
+            let dir = match p.rel_path.rfind('/') {
+                Some(i) => &p.rel_path[..i],
+                None => "",
+            };
+            tree.insert(dir, p.clone());
+        }
+        (pages, tree)
+    }
+
+    fn walk(&self, dir: &Path, rel: &str, out: &mut Vec<Page>) {
+        let mut entries: Vec<_> = match fs::read_dir(dir) {
+            Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
+            Err(_) => return,
+        };
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || name.eq_ignore_ascii_case("node_modules") {
+                continue;
+            }
+            let path = entry.path();
+            let rel_child = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{}/{}", rel, name)
+            };
+            if path.is_dir() {
+                self.walk(&path, &rel_child, out);
+            } else if is_markdown(&name) {
+                if let Ok(raw) = fs::read_to_string(&path) {
+                    let (fm, body) = split_frontmatter(&raw);
+                    let slug = stem(&name);
+                    let title = fm
+                        .as_deref()
+                        .and_then(fm_title)
+                        .or_else(|| first_heading(body))
+                        .unwrap_or_else(|| slug.clone());
+                    out.push(Page { rel_path: rel_child, slug, title, body: body.to_string() });
+                }
+            }
+        }
+    }
+
+    /// Zoekt een pagina op basis van een wiki-link ([[naam]] of [[map/naam]]).
+    fn resolve(&self, pages: &[Page], link: &str, from_rel_dir: &str) -> Option<Page> {
+        let link = link.trim();
+        let link_norm = link.replace('\\', "/");
+        for p in pages {
+            if p.rel_path == format!("{}.md", link_norm)
+                || p.rel_path == format!("{}.markdown", link_norm)
+            {
+                return Some(p.clone());
+            }
+        }
+        for p in pages {
+            if in_dir(&p.rel_path, from_rel_dir) && p.slug.eq_ignore_ascii_case(&stem(&link_norm)) {
+                return Some(p.clone());
+            }
+        }
+        let stem = stem(&link_norm);
+        let hits: Vec<&Page> = pages
+            .iter()
+            .filter(|p| p.slug.eq_ignore_ascii_case(&stem))
+            .collect();
+        match hits.len() {
+            1 => Some(hits[0].clone()),
+            _ => hits.first().map(|p| (*p).clone()),
+        }
+    }
+
+    /// Backlinks: alle pagina's die via een wiki-link naar deze pagina verwijzen.
+    fn backlinks(&self, pages: &[Page], target: &Page) -> Vec<(String, String, String)> {
+        let target_slugs: Vec<String> = vec![target.slug.clone(), target.rel_path.clone()];
+        let mut out = Vec::new();
+        for p in pages {
+            if p.rel_path == target.rel_path {
+                continue;
+            }
+            for m in wiki_link_iter(&p.body) {
+                let (name, _, _, _) = m;
+                if let Some(resolved) = self.resolve(pages, name, dir_of(&p.rel_path)) {
+                    if resolved.rel_path == target.rel_path
+                        || target_slugs.iter().any(|s| s.eq_ignore_ascii_case(name.trim()))
+                    {
+                        out.push((p.title.clone(), p.rel_path.clone(), context_around(&p.body, m.2)));
+                        break;
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+fn is_markdown(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".md") || name.to_ascii_lowercase().ends_with(".markdown")
+}
+
+fn stem(name: &str) -> String {
+    let n = name.replace('\\', "/");
+    let file = n.rsplit('/').next().unwrap_or(&n);
+    match file.rfind('.') {
+        Some(i) if i > 0 => file[..i].to_string(),
+        _ => file.to_string(),
+    }
+}
+
+fn dir_of(rel: &str) -> &str {
+    match rel.rfind('/') {
+        Some(i) => &rel[..i],
+        None => "",
+    }
+}
+
+fn in_dir(rel: &str, dir: &str) -> bool {
+    dir_of(rel) == dir
+}
+
+// ---------------------------------------------------------------------------
+// Wiki-links: [[Naam]] of [[Naam|Label]] of [[map/naam]]
+// ---------------------------------------------------------------------------
+
+fn wiki_link_iter(body: &str) -> Vec<(&str, &str, usize, usize)> {
+    let mut out = Vec::new();
+    let b = body.as_bytes();
+    let mut i = 0;
+    while i + 1 < b.len() {
+        if b[i] == b'[' && b[i + 1] == b'[' {
+            if let Some(close) = body[i + 2..].find("]]") {
+                let inner = &body[i + 2..i + 2 + close];
+                let end = i + 2 + close + 2;
+                let (name, label) = match inner.find('|') {
+                    Some(p) => (&inner[..p], &inner[p + 1..]),
+                    None => (inner, ""),
+                };
+                out.push((name, label, i, end));
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn context_around(body: &str, off: usize) -> String {
+    let start = body[..off].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    let end = body[off..].find('\n').map(|i| off + i).unwrap_or(body.len());
+    let line = body[start..end].trim();
+    let mut t = esc_html(line);
+    if t.chars().count() > 120 {
+        t = t.chars().take(120).collect::<String>() + "…";
+    }
+    t
+}
+
+// ---------------------------------------------------------------------------
+// Zoeken (V2)
+// ---------------------------------------------------------------------------
+
+struct SearchHit {
+    title: String,
+    rel_path: String,
+    snippet: String,
+}
+
+/// Fragment rond de eerste (hoofdletterongevoelige) treffer, met <mark>.
+fn snippet_around(body: &str, q: &str) -> Option<String> {
+    let lower_body = body.to_lowercase();
+    let lower_q = q.to_lowercase();
+    let idx = lower_body.find(&lower_q)?;
+    let q_len = lower_q.len();
+    let start = idx.saturating_sub(60);
+    let end = (idx + q_len + 80).min(body.len());
+    Some(format!(
+        "…{}<mark>{}</mark>{}…",
+        esc_html(&body[start..idx]),
+        esc_html(&body[idx..idx + q_len]),
+        esc_html(&body[idx + q_len..end])
+    ))
+}
+
+fn search(pages: &[Page], q: &str) -> Vec<SearchHit> {
+    if q.trim().is_empty() {
+        return Vec::new();
+    }
+    let q = q.trim();
+    let mut title_hits = Vec::new();
+    let mut path_hits = Vec::new();
+    let mut body_hits = Vec::new();
+    for p in pages {
+        if p.title.to_lowercase().contains(&q.to_lowercase()) {
+            title_hits.push(SearchHit {
+                title: p.title.clone(),
+                rel_path: p.rel_path.clone(),
+                snippet: esc_html(&p.body.lines().find(|l| !l.trim().is_empty()).unwrap_or("")),
+            });
+        } else if p.rel_path.to_lowercase().contains(&q.to_lowercase()) {
+            path_hits.push(SearchHit {
+                title: p.title.clone(),
+                rel_path: p.rel_path.clone(),
+                snippet: esc_html(&p.body.lines().find(|l| !l.trim().is_empty()).unwrap_or("")),
+            });
+        } else if let Some(snip) = snippet_around(&p.body, q) {
+            body_hits.push(SearchHit { title: p.title.clone(), rel_path: p.rel_path.clone(), snippet: snip });
+        }
+    }
+    let mut out = title_hits;
+    out.extend(path_hits);
+    out.extend(body_hits);
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Git (V3, via de git-cli; optioneel)
+// ---------------------------------------------------------------------------
+
+fn git_run(root: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Branch + korte commit-hash, als de wiki-root in een git-repo ligt.
+fn git_repo_info(root: &Path) -> Option<(String, String)> {
+    let branch = git_run(root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    let commit = git_run(root, &["rev-parse", "--short", "HEAD"])?;
+    if branch.is_empty() || commit.is_empty() {
+        return None;
+    }
+    Some((branch, commit))
+}
+
+/// Laatste wijziging (datum, auteur) van een bestand in de repo.
+fn git_last_change(root: &Path, rel: &str) -> Option<(String, String)> {
+    let s = git_run(root, &["log", "-1", "--format=%cs|%an", "--", rel])?;
+    let mut it = s.splitn(2, '|');
+    let date = it.next()?.to_string();
+    let author = it.next().unwrap_or("?").to_string();
+    if date.is_empty() {
+        return None;
+    }
+    Some((date, author))
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+
+fn esc_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn url_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'/' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+/// URL-codering voor query-waarden (geen `/`).
+fn query_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(b as char),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn url_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        if b[i] == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(b[i]);
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Vervangt wiki-links door interne HTML-links, buiten code-blokken en inline code.
+/// Werkt op de ruwe tekst vóór parsing (pulldown-cmark splitst `[[x]]` namelijk
+/// in losse tekst-events, waardoor event-gebaseerde vervanging faalt).
+fn render_markdown(body: &str, pages: &[Page], rel_dir: &str, wiki: &Wiki) -> String {
+    let linked = replace_wiki_links(body, pages, rel_dir, wiki);
+    let linked = render_mermaid_blocks(&linked);
+    let mut opts = Options::empty();
+    opts.insert(Options::ENABLE_TABLES);
+    opts.insert(Options::ENABLE_STRIKETHROUGH);
+    opts.insert(Options::ENABLE_TASKLISTS);
+    let parser = Parser::new_ext(&linked, opts);
+    let mut html_out = String::new();
+    html::push_html(&mut html_out, parser);
+    html_out
+}
+
+/// Per regel: gesloten code-blokken overslaan (``` of ~~~).
+fn replace_wiki_links(body: &str, pages: &[Page], rel_dir: &str, wiki: &Wiki) -> String {
+    let mut out = String::new();
+    let mut in_fence = false;
+    for line in body.split_inclusive('\n') {
+        let t = line.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            in_fence = !in_fence;
+            out.push_str(line);
+            continue;
+        }
+        if in_fence {
+            out.push_str(line);
+        } else {
+            out.push_str(&replace_line_wiki_links(line, pages, rel_dir, wiki));
+        }
+    }
+    out
+}
+
+/// Per regel: inline code tussen backticks (`...`) laten staan.
+fn replace_line_wiki_links(line: &str, pages: &[Page], rel_dir: &str, wiki: &Wiki) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    loop {
+        match rest.find('`') {
+            None => {
+                out.push_str(&replace_links_in_text(rest, pages, rel_dir, wiki));
+                break;
+            }
+            Some(i) => {
+                out.push_str(&replace_links_in_text(&rest[..i], pages, rel_dir, wiki));
+                match rest[i + 1..].find('`') {
+                    Some(j) => {
+                        out.push_str(&rest[i..i + 2 + j]);
+                        rest = &rest[i + 2 + j..];
+                    }
+                    None => {
+                        out.push_str(&rest[i..]);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn replace_links_in_text(text: &str, pages: &[Page], rel_dir: &str, wiki: &Wiki) -> String {
+    let links = wiki_link_iter(text);
+    if links.is_empty() {
+        return text.to_string();
+    }
+    let mut s = String::with_capacity(text.len());
+    let mut last = 0;
+    for (name, label, start, end) in links {
+        s.push_str(&text[last..start]);
+        let shown = if label.is_empty() { name } else { label };
+        match wiki.resolve(pages, name, rel_dir) {
+            Some(p) => s.push_str(&format!(
+                "<a href=\"/page/{}\">{}</a>",
+                url_encode(&p.rel_path),
+                esc_html(shown)
+            )),
+            // Ontbrekende pagina: klikbaar om aan te maken
+            None => s.push_str(&format!(
+                "<a class=\"wikilink-missing\" title=\"Deze pagina bestaat nog niet: klik om aan te maken\" href=\"/new?name={}&dir={}\">{}</a>",
+                query_encode(name.trim()),
+                query_encode(rel_dir),
+                esc_html(shown)
+            )),
+        }
+        last = end;
+    }
+    s.push_str(&text[last..]);
+    s
+}
+
+// ---------------------------------------------------------------------------
+// Mermaid (V4)
+// ---------------------------------------------------------------------------
+
+fn is_fence_line(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with("```") || t.starts_with("~~~")
+}
+
+fn fence_lang(line: &str) -> &str {
+    let t = line.trim_start();
+    let t = t.trim_start_matches(['`', '~']);
+    t.trim().split_whitespace().next().unwrap_or("")
+}
+
+/// Zet ```mermaid code-blokken om naar <pre class="mermaid"> HTML-blokken.
+/// De inhoud wordt HTML-geëscaped en verder ongemoeid gelaten (geen wiki-links,
+/// geen markdown). De browser rendert het diagram met assets/mermaid.min.js;
+/// lukt dat niet, dan blijft de platte diagramcode leesbaar staan.
+fn render_mermaid_blocks(text: &str) -> String {
+    let mut out = String::new();
+    let mut in_mermaid = false;
+    for line in text.split_inclusive('\n') {
+        if !in_mermaid {
+            if is_fence_line(line) && fence_lang(line).eq_ignore_ascii_case("mermaid") {
+                in_mermaid = true;
+                out.push_str("<pre class=\"mermaid\">\n");
+            } else {
+                out.push_str(line);
+            }
+        } else if is_fence_line(line) {
+            in_mermaid = false;
+            out.push_str("</pre>\n");
+        } else {
+            out.push_str(&esc_html(line));
+        }
+    }
+    if in_mermaid {
+        out.push_str("</pre>\n"); // onafgesloten blok netjes sluiten
+    }
+    out
+}
+
+const STYLE: &str = r#"
+:root{--bg:#f8fafc;--bg2:#fff;--fg:#111827;--muted:#6b7280;--border:#e5e7eb;--accent:#2563eb;--accent2:#eff6ff;--code:#f1f5f9;--missing:#dc2626;--ok:#059669}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--bg2:#1e293b;--fg:#e2e8f0;--muted:#94a3b8;--border:#334155;--accent:#60a5fa;--accent2:#1e3a5f;--code:#273549;--missing:#f87171;--ok:#34d399}}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font:16px/1.7 -apple-system,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+button{font:inherit;cursor:pointer}
+#layout{display:flex;min-height:100vh}
+#sidebar{width:280px;min-width:280px;background:var(--bg2);border-right:1px solid var(--border);padding:16px;overflow-y:auto;max-height:100vh;position:sticky;top:0}
+#sidebar h1{font-size:17px;margin:0 0 4px}
+#sidebar .path{font-size:12px;color:var(--muted);margin-bottom:8px;word-break:break-all}
+.gitbadge{font-size:12px;color:var(--muted);margin-bottom:12px;font-family:ui-monospace,SFMono-Regular,monospace}
+#search{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:inherit;margin-bottom:12px;font:inherit;font-size:14px}
+#toggle{display:none;margin-bottom:12px;padding:6px 10px;border:1px solid var(--border);background:var(--bg);border-radius:6px;color:inherit}
+#tree ul{list-style:none;padding-left:0;margin:0}
+#tree ul ul{padding-left:14px}
+#tree li{margin:1px 0}
+#tree .dir>button{background:none;border:none;color:inherit;text-align:left;width:100%;padding:3px 4px;border-radius:6px;font-weight:600}
+#tree .dir>button:hover{background:var(--accent2)}
+#tree .dir>button::before{content:"▸ ";color:var(--muted);font-size:11px}
+#tree .dir.open>button::before{content:"▾ "}
+#tree .dir>ul{display:none}
+#tree .dir.open>ul{display:block}
+#tree a{display:block;padding:3px 4px;border-radius:6px;color:var(--fg)}
+#tree a:hover{background:var(--accent2);text-decoration:none}
+#tree a.active{background:var(--accent2);color:var(--accent);font-weight:600}
+#main{flex:1;padding:32px 48px;max-width:900px}
+#pagebar{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#crumbs{font-size:13px;color:var(--muted);margin-bottom:8px}
+#crumbs a{color:var(--muted)}
+#crumbs .sep{margin:0 6px}
+.editlink{font-size:13px;white-space:nowrap}
+#content h1:first-child{margin-top:0}
+#content table{border-collapse:collapse;margin:1em 0}
+#content th,#content td{border:1px solid var(--border);padding:6px 12px}
+#content th{background:var(--code)}
+#content code{background:var(--code);border-radius:4px;padding:1px 5px;font-size:0.9em}
+#content pre{background:var(--code);border-radius:8px;padding:14px;overflow-x:auto}
+#content pre code{background:none;padding:0}
+#content blockquote{margin:1em 0;padding:2px 16px;border-left:4px solid var(--accent);color:var(--muted)}
+#content img{max-width:100%}
+a.wikilink-missing{color:var(--missing);border-bottom:1px dashed var(--missing)}
+.backlinks{margin-top:48px;padding-top:16px;border-top:1px solid var(--border)}
+.backlinks h2{font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px}
+.backlinks ul{list-style:none;padding:0;margin:0}
+.backlinks li{margin:6px 0;font-size:14px}
+.backlinks .ctx{color:var(--muted);display:block;font-size:13px}
+.gitline{color:var(--muted);font-size:13px;margin-top:24px;font-family:ui-monospace,SFMono-Regular,monospace}
+.startscreen a{display:block;padding:8px 12px;border:1px solid var(--border);border-radius:8px;margin:8px 0;background:var(--bg2)}
+mark{background:#fde68a;color:inherit;border-radius:2px}
+@media(prefers-color-scheme:dark){mark{background:#92400e;color:#fef3c7}}
+.searchresult{border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin:10px 0;background:var(--bg2)}
+.searchresult .where{color:var(--muted);font-size:12px;word-break:break-all}
+.searchresult .snip{font-size:14px;color:var(--muted);margin-top:4px}
+.editform textarea{width:100%;min-height:60vh;font-family:ui-monospace,SFMono-Regular,monospace;font-size:14px;line-height:1.6;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:inherit;resize:vertical}
+.editform .bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.btn{padding:8px 16px;border-radius:8px;border:1px solid var(--border);background:var(--bg2);color:inherit;font-size:14px}
+.btn:hover{background:var(--accent2);text-decoration:none}
+.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn-primary:hover{background:var(--accent);filter:brightness(1.1)}
+.editform .hint{color:var(--muted);font-size:13px}
+.savedflash{background:var(--ok);color:#fff;padding:10px 16px;border-radius:8px;margin-bottom:16px}
+pre.mermaid{background:var(--bg2);border:1px solid var(--border);text-align:center;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;color:var(--muted)}
+pre.mermaid svg{max-width:100%;height:auto}
+pre.mermaid[data-fallback]{text-align:left;background:var(--code)}
+@media(max-width:900px){#layout{flex-direction:column}#sidebar{position:static;width:auto;min-width:0;max-height:40vh}#toggle{display:inline-block}#main{padding:16px}}
+"#;
+
+const SCRIPT: &str = r#"
+document.addEventListener('click',function(e){
+  var t=e.target.closest('#tree .dir>button');
+  if(t){t.parentElement.classList.toggle('open');}
+});
+function expandTo(el){
+  var p=el.closest('.dir');
+  while(p){p.classList.add('open');p=p.parentElement.closest('.dir');}
+  if(el.scrollIntoView)el.scrollIntoView({block:'center'});
+}
+var act=document.querySelector('#tree a.active');
+if(act)expandTo(act);
+document.getElementById('toggle').addEventListener('click',function(){
+  var s=document.getElementById('sidebar');
+  s.style.display=(s.style.display==='none')?'':'none';
+});
+// Mermaid (V4): diagramen laden vanaf de eigen server, met fallback naar platte code.
+(function(){
+  var mms=document.querySelectorAll('pre.mermaid');
+  if(!mms.length)return;
+  function fallback(){
+    mms.forEach(function(el){el.setAttribute('data-fallback','1');});
+  }
+  var s=document.createElement('script');
+  s.src='/assets/mermaid.min.js';
+  s.onerror=fallback;
+  s.onload=function(){
+    try{
+      var dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+      mermaid.initialize({startOnLoad:false,theme:dark?'dark':'default'});
+      mermaid.run({querySelector:'pre.mermaid'}).catch(fallback);
+    }catch(e){fallback();}
+  };
+  document.head.appendChild(s);
+})();
+"#;
+
+fn breadcrumbs(rel: Option<&str>) -> String {
+    let mut h = String::from("<div id=\"crumbs\"><a href=\"/\">Wiki</a>");
+    if let Some(rel) = rel {
+        let mut acc = String::new();
+        for part in rel.split('/') {
+            acc.push_str(part);
+            if is_markdown(part) {
+                h.push_str(&format!(" <span class=\"sep\">/</span> {}", esc_html(&stem(part))));
+            } else {
+                h.push_str(&format!(
+                    " <span class=\"sep\">/</span> <a href=\"/dir/{}\">{}</a>",
+                    url_encode(&acc),
+                    esc_html(part)
+                ));
+                acc.push('/');
+            }
+        }
+    }
+    h.push_str("</div>");
+    h
+}
+
+fn tree_html(node: &DirNode, current: &str) -> String {
+    let mut h = String::from("<ul>");
+    for (name, sub) in &node.subdirs {
+        let has_index = sub.pages.iter().any(|p| p.slug == "index");
+        let head = if has_index {
+            let idx = sub.pages.iter().find(|p| p.slug == "index").unwrap();
+            format!(
+                "<a href=\"/page/{}\">{}</a>",
+                url_encode(&idx.rel_path),
+                esc_html(name)
+            )
+        } else {
+            format!("<button>{}/</button>", esc_html(name))
+        };
+        h.push_str(&format!("<li class=\"dir open\"><div>{}</div>", head));
+        h.push_str(&tree_html(sub, current));
+        h.push_str("</li>");
+    }
+    let mut pages: Vec<&Page> = node.pages.iter().collect();
+    pages.sort_by(|a, b| {
+        let ai = a.slug == "index";
+        let bi = b.slug == "index";
+        bi.cmp(&ai).then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+    });
+    for p in pages {
+        let active = if p.rel_path == current { " class=\"active\"" } else { "" };
+        h.push_str(&format!(
+            "<li><a href=\"/page/{}\"{}>{}</a></li>",
+            url_encode(&p.rel_path),
+            active,
+            esc_html(&p.title)
+        ));
+    }
+    h.push_str("</ul>");
+    h
+}
+
+/// Rondt de pagina-shell: zijkbalk (zoekveld, git-badge, boom) + hoofdgedeelte.
+/// `edit_link` is optionele HTML voor de Bewerk-knop in de paginabalk.
+fn page_shell(
+    wiki_root: &str,
+    git_badge: &str,
+    crumbs: String,
+    edit_link: &str,
+    tree: &DirNode,
+    current: &str,
+    body: String,
+) -> String {
+    format!(
+        "<!doctype html><html lang=\"nl\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+<title>Markdown Wiki</title><style>{}</style></head><body>\
+<div id=\"layout\"><nav id=\"sidebar\">\
+<h1>Markdown Wiki</h1><div class=\"path\">{}</div>{}\
+<form action=\"/search\" method=\"get\"><input id=\"search\" type=\"search\" name=\"q\" placeholder=\"Zoek in de wiki…\" autocomplete=\"off\"></form>\
+<button id=\"toggle\">☰ Menu</button>\
+<div id=\"tree\">{}</div>\
+</nav><main id=\"main\"><div id=\"pagebar\">{}{}</div>{}\
+</main></div>\
+<script>{}</script></body></html>",
+        STYLE,
+        esc_html(wiki_root),
+        git_badge,
+        tree_html(tree, current),
+        crumbs,
+        edit_link,
+        body,
+        SCRIPT,
+    )
+}
+
+fn git_badge_html(root: &Path) -> String {
+    match git_repo_info(root) {
+        Some((branch, commit)) => format!(
+            "<div class=\"gitbadge\">⎇ {} · {}</div>",
+            esc_html(&branch),
+            esc_html(&commit)
+        ),
+        None => String::new(),
+    }
+}
+
+fn edit_link_html(rel: &str) -> String {
+    format!(
+        "<a class=\"editlink\" href=\"/edit/{}\">✏️ Bewerken</a>",
+        url_encode(rel)
+    )
+}
+
+fn render_page(wiki: &Wiki, pages: &[Page], tree: &DirNode, page: &Page, git_badge: &str) -> String {
+    let rel_dir = dir_of(&page.rel_path);
+    let body = render_markdown(&page.body, pages, rel_dir, wiki);
+    let mut back = String::new();
+    let links = wiki.backlinks(pages, page);
+    if !links.is_empty() {
+        back.push_str("<div class=\"backlinks\"><h2>Verwijzigingen naar deze pagina</h2><ul>");
+        for (title, path, ctx) in links {
+            back.push_str(&format!(
+                "<li><a href=\"/page/{}\">{}</a><span class=\"ctx\">…{}…</span></li>",
+                url_encode(&path),
+                esc_html(&title),
+                ctx
+            ));
+        }
+        back.push_str("</ul></div>");
+    }
+    // Git: laatste wijziging van deze pagina (optioneel)
+    let git_line = match git_last_change(&wiki.root, &page.rel_path) {
+        Some((date, author)) => format!(
+            "<div class=\"gitline\">Laatst gewijzigd: {} door {}</div>",
+            esc_html(&date),
+            esc_html(&author)
+        ),
+        None => String::new(),
+    };
+    let content = format!("<div id=\"content\">{}</div>{}{}", body, git_line, back);
+    page_shell(
+        &wiki.root.display().to_string(),
+        git_badge,
+        breadcrumbs(Some(&page.rel_path)),
+        &edit_link_html(&page.rel_path),
+        tree,
+        &page.rel_path,
+        content,
+    )
+}
+
+fn render_dir(wiki: &Wiki, pages: &[Page], tree: &DirNode, dir_rel: &str, git_badge: &str) -> Option<String> {
+    let wanted = if dir_rel.is_empty() {
+        "index.md".to_string()
+    } else {
+        format!("{}/index.md", dir_rel)
+    };
+    if let Some(p) = pages.iter().find(|p| p.rel_path.eq_ignore_ascii_case(&wanted)) {
+        return Some(render_page(wiki, pages, tree, p, git_badge));
+    }
+    let mut node = tree;
+    if !dir_rel.is_empty() {
+        for part in dir_rel.split('/') {
+            node = node.subdirs.get(part)?;
+        }
+    }
+    let mut list = String::new();
+    for (name, _sub) in &node.subdirs {
+        list.push_str(&format!(
+            "<a href=\"/dir/{}\">📁 {}/</a>",
+            url_encode(&format!("{}/{}", dir_rel, name).trim_start_matches('/')),
+            esc_html(name)
+        ));
+    }
+    let mut pgs: Vec<&Page> = node.pages.iter().collect();
+    pgs.sort_by_key(|p| p.title.to_lowercase());
+    for p in pgs {
+        list.push_str(&format!(
+            "<a href=\"/page/{}\">📄 {}</a>",
+            url_encode(&p.rel_path),
+            esc_html(&p.title)
+        ));
+    }
+    let content = if list.is_empty() {
+        "<div id=\"content\"><h1>Lege map</h1><p>Er zijn geen markdown-bestanden in deze map.</p></div>".to_string()
+    } else {
+        format!(
+            "<div id=\"content\"><h1>{}</h1><p>Pagina's in deze map:</p><div class=\"startscreen\">{}</div></div>",
+            esc_html(dir_rel),
+            list
+        )
+    };
+    Some(page_shell(
+        &wiki.root.display().to_string(),
+        git_badge,
+        breadcrumbs(if dir_rel.is_empty() { None } else { Some(dir_rel) }),
+        "",
+        tree,
+        "",
+        content,
+    ))
+}
+
+fn render_start(wiki: &Wiki, pages: &[Page], tree: &DirNode, git_badge: &str) -> String {
+    let mut list = String::new();
+    for p in pages.iter().take(200) {
+        list.push_str(&format!(
+            "<a href=\"/page/{}\">📄 {} <small>{}</small></a>",
+            url_encode(&p.rel_path),
+            esc_html(&p.title),
+            esc_html(&p.rel_path)
+        ));
+    }
+    let content = format!(
+        "<div id=\"content\"><h1>Welkom bij de wiki</h1>\
+<p>Deze map bevat geen <code>index.md</code> in de hoofdmap. Kies een pagina om te beginnen:</p>\
+<div class=\"startscreen\">{}</div></div>",
+        list
+    );
+    page_shell(&wiki.root.display().to_string(), git_badge, breadcrumbs(None), "", tree, "", content)
+}
+
+fn render_search(wiki: &Wiki, tree: &DirNode, q: &str, git_badge: &str) -> String {
+    let pages = wiki.scan().0;
+    let hits = search(&pages, q);
+    let results = if q.trim().is_empty() {
+        "<p>Typ een zoekterm in het zoekveld.</p>".to_string()
+    } else if hits.is_empty() {
+        format!("<p>Geen resultaten voor <strong>{}</strong>.</p>", esc_html(q.trim()))
+    } else {
+        format!(
+            "<p>{} resultaat(en) voor <strong>{}</strong>:</p>{}",
+            hits.len(),
+            esc_html(q.trim()),
+            hits.iter()
+                .map(|h| format!(
+                    "<div class=\"searchresult\"><a href=\"/page/{}\"><strong>{}</strong></a><div class=\"where\">{}</div><div class=\"snip\">{}</div></div>",
+                    url_encode(&h.rel_path),
+                    esc_html(&h.title),
+                    esc_html(&h.rel_path),
+                    h.snippet
+                ))
+                .collect::<String>()
+        )
+    };
+    let content = format!("<div id=\"content\"><h1>Zoeken</h1>{}</div>", results);
+    page_shell(&wiki.root.display().to_string(), git_badge, breadcrumbs(None), "", tree, "", content)
+}
+
+/// Editor-formulier (bestaande pagina of nieuwe pagina).
+fn render_edit(wiki: &Wiki, tree: &DirNode, rel: &str, raw: &str, is_new: bool, git_badge: &str) -> String {
+    let heading = if is_new { "Nieuwe pagina" } else { "Bewerken" };
+    // Annuleren: bestaande pagina -> die pagina; nieuwe pagina -> de map (de pagina bestaat immers nog niet).
+    let cancel_url = if is_new {
+        let dir = dir_of(rel);
+        if dir.is_empty() {
+            "/".to_string()
+        } else {
+            format!("/dir/{}", url_encode(dir))
+        }
+    } else {
+        format!("/page/{}", url_encode(rel))
+    };
+    let content = format!(
+        "<div id=\"content\"><h1>{} <small style=\"font-size:14px;color:var(--muted)\">{}</small></h1>\
+<form class=\"editform\" method=\"post\" action=\"/save\">\
+<input type=\"hidden\" name=\"rel\" value=\"{}\">\
+<textarea name=\"content\" spellcheck=\"false\">{}</textarea>\
+<div class=\"bar\">\
+<button class=\"btn btn-primary\" type=\"submit\">💾 Opslaan</button>\
+<a class=\"btn\" href=\"{}\">Annuleren</a>\
+<span class=\"hint\">{} Je bewerkt rechtstreeks het bestand op schijf.</span>\
+</div></form></div>",
+        heading,
+        esc_html(rel),
+        esc_html(rel),
+        esc_html(raw),
+        cancel_url,
+        if is_new { "Nieuw bestand wordt aangemaakt in de wiki-map." } else { "" }
+    );
+    page_shell(&wiki.root.display().to_string(), git_badge, breadcrumbs(Some(rel)), "", tree, "", content)
+}
+
+// ---------------------------------------------------------------------------
+// Paden en opslaan (V3)
+// ---------------------------------------------------------------------------
+
+/// Valideert een relatief pad: geen `..`, geen absolute paden, moet markdown zijn.
+fn safe_rel(rel: &str) -> Option<String> {
+    let rel = rel.trim().replace('\\', "/");
+    if rel.is_empty() || rel.starts_with('/') {
+        return None;
+    }
+    for part in rel.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.starts_with('.') {
+            return None;
+        }
+    }
+    if !is_markdown(&rel) {
+        return None;
+    }
+    Some(rel)
+}
+
+/// Maakt een bestandsnaam veilig: spaties en bijzondere tekens worden streepjes.
+fn slugify_file(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars() {
+        match c {
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '.' => out.push(c),
+            ' ' => out.push('-'),
+            _ => {
+                let l = c.to_lowercase().to_string();
+                if l.chars().all(|x| matches!(x, 'a'..='z' | '0'..='9')) {
+                    out.push_str(&l);
+                } else {
+                    out.push('-');
+                }
+            }
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "pagina".to_string()
+    } else {
+        trimmed
+    }
+}
+
+/// Bepaalt het doelbestand voor een nieuwe pagina: <dir>/<slug>.md, zonder botsingen.
+fn new_page_path(root: &Path, name: &str, dir: &str) -> Option<String> {
+    if dir.starts_with('/') || dir.contains("..") {
+        return None;
+    }
+    for part in dir.split('/') {
+        if part == ".." || part == "." || part.starts_with('.') {
+            return None;
+        }
+    }
+    let slug = slugify_file(name);
+    if slug.is_empty() || slug.starts_with('.') {
+        return None;
+    }
+    let base = if dir.trim().is_empty() { String::new() } else { format!("{}/", dir.trim().trim_end_matches('/')) };
+    let mut candidate = format!("{}{}.md", base, slug);
+    let mut n = 1;
+    while root.join(&candidate).exists() {
+        n += 1;
+        candidate = format!("{}{}-{}.md", base, slug, n);
+    }
+    Some(candidate)
+}
+
+/// Formulierdata parsen (application/x-www-form-urlencoded).
+fn parse_form(body: &str) -> Vec<(String, String)> {
+    body.split('&')
+        .filter(|kv| !kv.is_empty())
+        .map(|kv| match kv.find('=') {
+            Some(i) => (url_decode(&kv[..i]), url_decode(&kv[i + 1..])),
+            None => (url_decode(kv), String::new()),
+        })
+        .collect()
+}
+
+fn form_param<'a>(form: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+// ---------------------------------------------------------------------------
+// HTTP-server (std-only, thread-per-connection)
+// ---------------------------------------------------------------------------
+
+fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        status,
+        content_type,
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+}
+
+/// Statisch bestand met caching (voor de grote mermaid-bibliotheek).
+fn respond_asset(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: public, max-age=86400\r\nConnection: close\r\n\r\n",
+        status,
+        content_type,
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+}
+
+fn respond_redirect(stream: &mut TcpStream, location: &str) {
+    let head = format!(
+        "HTTP/1.1 303 See Other\r\nLocation: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        location
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.flush();
+}
+
+/// Leest het volledige verzoek (headers + body volgens Content-Length).
+fn read_request(stream: &mut TcpStream) -> Option<(String, String, String)> {
+    const MAX: usize = 16 * 1024 * 1024;
+    let mut data: Vec<u8> = Vec::with_capacity(8192);
+    let mut tmp = [0u8; 8192];
+    let header_end;
+    loop {
+        let n = stream.read(&mut tmp).ok()?;
+        if n == 0 {
+            return None;
+        }
+        data.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = find_subsequence(&data, b"\r\n\r\n") {
+            header_end = pos;
+            break;
+        }
+        if data.len() > MAX {
+            return None;
+        }
+    }
+    let headers = String::from_utf8_lossy(&data[..header_end]).into_owned();
+    let content_length: usize = headers
+        .lines()
+        .find_map(|l| {
+            let l = l.to_ascii_lowercase();
+            l.strip_prefix("content-length:")
+                .and_then(|v| v.trim().parse::<usize>().ok())
+        })
+        .unwrap_or(0)
+        .min(MAX);
+    let mut body = data[header_end + 4..].to_vec();
+    while body.len() < content_length {
+        let n = stream.read(&mut tmp).ok()?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&tmp[..n]);
+    }
+    body.truncate(content_length);
+
+    let mut lines = headers.lines();
+    let request_line = lines.next()?;
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next()?.to_string();
+    let target = parts.next().unwrap_or("/").to_string();
+    Some((
+        method,
+        target,
+        String::from_utf8_lossy(&body).into_owned(),
+    ))
+}
+
+fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
+    let (method, target, body) = match read_request(stream) {
+        Some(r) => r,
+        None => return,
+    };
+    let full = target.clone();
+    let path = full.split('?').next().unwrap_or("/").to_string();
+    let query_str = full.split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default();
+
+    // Statische bestanden (V4: mermaid-bibliotheek), vanuit de map waar de server draait.
+    if method == "GET" || method == "HEAD" {
+        if path == "/assets/mermaid.min.js" {
+            match std::env::current_dir()
+                .ok()
+                .and_then(|cwd| fs::read(cwd.join("assets/mermaid.min.js")).ok())
+            {
+                Some(js) => {
+                    respond_asset(stream, "200 OK", "application/javascript; charset=utf-8", &js);
+                    return;
+                }
+                None => {
+                    respond(stream, "404 Not Found", "text/plain; charset=utf-8", b"assets/mermaid.min.js ontbreekt (start de server vanuit de projectmap)");
+                    return;
+                }
+            }
+        }
+    }
+
+    // Live opnieuw inlezen: wijzigingen zijn direct zichtbaar.
+    let (pages, tree) = wiki.scan();
+    let badge = git_badge_html(&wiki.root);
+
+    match (method.as_str(), path.as_str()) {
+        ("GET", "/") | ("HEAD", "/") => {
+            let body = match render_dir(wiki, &pages, &tree, "", &badge) {
+                Some(h) => h,
+                None => render_start(wiki, &pages, &tree, &badge),
+            };
+            respond(stream, "200 OK", "text/html; charset=utf-8", body.as_bytes());
+        }
+        ("GET", "/search") | ("HEAD", "/search") => {
+            let q = parse_form(&query_str)
+                .iter()
+                .find(|(k, _)| k == "q")
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
+            let body = render_search(wiki, &tree, &q, &badge);
+            respond(stream, "200 OK", "text/html; charset=utf-8", body.as_bytes());
+        }
+        ("GET", p) if p.starts_with("/page/") => {
+            let rel = url_decode(p.strip_prefix("/page/").unwrap_or(""));
+            match pages.iter().find(|pg| pg.rel_path == rel) {
+                Some(pg) => respond(
+                    stream,
+                    "200 OK",
+                    "text/html; charset=utf-8",
+                    render_page(wiki, &pages, &tree, pg, &badge).as_bytes(),
+                ),
+                None => respond(
+                    stream,
+                    "404 Not Found",
+                    "text/html; charset=utf-8",
+                    format!(
+                        "<!doctype html><meta charset=\"utf-8\"><body><h1>404</h1><p>Pagina '{}' bestaat niet.</p><a href=\"/\">Terug naar de wiki</a>",
+                        esc_html(&rel)
+                    )
+                    .as_bytes(),
+                ),
+            }
+        }
+        ("GET", p) if p.starts_with("/dir/") => {
+            let dir = url_decode(p.strip_prefix("/dir/").unwrap_or(""));
+            match render_dir(wiki, &pages, &tree, &dir, &badge) {
+                Some(h) => respond(stream, "200 OK", "text/html; charset=utf-8", h.as_bytes()),
+                None => respond(
+                    stream,
+                    "404 Not Found",
+                    "text/html; charset=utf-8",
+                    b"<!doctype html><meta charset=\"utf-8\"><body><h1>404</h1><p>Map bestaat niet.</p>",
+                ),
+            }
+        }
+        // V3: bestaande pagina bewerken
+        ("GET", p) if p.starts_with("/edit/") => {
+            let rel = url_decode(p.strip_prefix("/edit/").unwrap_or(""));
+            match (safe_rel(&rel), pages.iter().find(|pg| pg.rel_path == rel)) {
+                (Some(rel), Some(_)) => match fs::read_to_string(wiki.root.join(&rel)) {
+                    Ok(raw) => respond(
+                        stream,
+                        "200 OK",
+                        "text/html; charset=utf-8",
+                        render_edit(wiki, &tree, &rel, &raw, false, &badge).as_bytes(),
+                    ),
+                    Err(_) => respond(stream, "500 Internal Server Error", "text/plain; charset=utf-8", b"Kan bestand niet lezen"),
+                },
+                _ => respond(stream, "404 Not Found", "text/html; charset=utf-8", b"<!doctype html><meta charset=\"utf-8\"><body><h1>404</h1><p>Pagina bestaat niet.</p>"),
+            }
+        }
+        // V3: nieuwe pagina aanmaken (?name=...&dir=...)
+        ("GET", "/new") => {
+            let form = parse_form(&query_str);
+            let name = form_param(&form, "name").unwrap_or("");
+            let dir = form_param(&form, "dir").unwrap_or("");
+            match new_page_path(&wiki.root, name, dir) {
+                Some(rel) => {
+                    let title = name.trim();
+                    let raw = format!("# {}\n\n", title);
+                    respond(
+                        stream,
+                        "200 OK",
+                        "text/html; charset=utf-8",
+                        render_edit(wiki, &tree, &rel, &raw, true, &badge).as_bytes(),
+                    );
+                }
+                None => respond(stream, "400 Bad Request", "text/html; charset=utf-8", b"<!doctype html><meta charset=\"utf-8\"><body><h1>Ongeldige naam</h1><a href=\"/\">Terug</a>"),
+            }
+        }
+        // V3: opslaan (POST)
+        ("POST", "/save") => {
+            let form = parse_form(&body);
+            let rel = form_param(&form, "rel").unwrap_or("");
+            let content = form_param(&form, "content").unwrap_or("");
+            match safe_rel(rel) {
+                Some(rel) => {
+                    let abs = wiki.root.join(&rel);
+                    if let Some(parent) = abs.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    match fs::write(&abs, content) {
+                        Ok(()) => respond_redirect(stream, &format!("/page/{}", url_encode(&rel))),
+                        Err(_) => respond(stream, "500 Internal Server Error", "text/plain; charset=utf-8", b"Kan bestand niet opslaan"),
+                    }
+                }
+                None => respond(stream, "400 Bad Request", "text/plain; charset=utf-8", b"Ongeldig pad"),
+            }
+        }
+        ("GET", _) | ("HEAD", _) => respond(
+            stream,
+            "404 Not Found",
+            "text/html; charset=utf-8",
+            b"<!doctype html><meta charset=\"utf-8\"><body><h1>404</h1><a href=\"/\">Terug naar de wiki</a>",
+        ),
+        _ => respond(stream, "405 Method Not Allowed", "text/plain; charset=utf-8", b"Method not allowed"),
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mut root = PathBuf::from(".");
+    let mut port = 3000u16;
+    let mut it = args.iter().skip(1);
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--port" | "-p" => {
+                if let Some(v) = it.next() {
+                    if let Ok(p) = v.parse() {
+                        port = p;
+                    }
+                }
+            }
+            other => root = PathBuf::from(other),
+        }
+    }
+    let root = fs::canonicalize(&root).unwrap_or(root);
+    if !root.is_dir() {
+        eprintln!("Fout: '{}' is geen map. Gebruik: markdown-wiki <map> [--port 3000]", root.display());
+        std::process::exit(1);
+    }
+    let wiki = Arc::new(Wiki { root });
+
+    let addr = format!("127.0.0.1:{}", port);
+    let listener = match TcpListener::bind(&addr) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("Fout: kan niet luisteren op {}: {}", addr, e);
+            std::process::exit(1);
+        }
+    };
+    let git = git_repo_info(&wiki.root)
+        .map(|(b, c)| format!("git: {} ({})", b, c))
+        .unwrap_or_else(|| "geen git-repo".to_string());
+    let mermaid = if std::env::current_dir()
+        .map(|cwd| cwd.join("assets/mermaid.min.js").exists())
+        .unwrap_or(false)
+    {
+        "mermaid: aan"
+    } else {
+        "mermaid: uit (assets/mermaid.min.js niet gevonden)"
+    };
+    println!("Markdown Wiki v0.3");
+    println!("  map    : {}", wiki.root.display());
+    println!("  {}  url    : http://localhost:{}", git, port);
+    println!("  {}", mermaid);
+    println!("Druk op Ctrl-C om te stoppen.");
+
+    for stream in listener.incoming() {
+        match stream {
+            Ok(mut s) => {
+                let wiki = wiki.clone();
+                std::thread::spawn(move || handle(&mut s, &wiki));
+            }
+            Err(_) => continue,
+        }
+    }
+}
