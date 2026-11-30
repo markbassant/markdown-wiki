@@ -1,0 +1,79 @@
+# markdown-wiki
+
+Wiki-eerst webserver voor een directory met markdown-bestanden. Leest een gewone map (bijvoorbeeld een git-checkout) en presenteert die als wiki: boomstructuur in de zijkbalk, `index.md` als sectiepagina per map, GitHub-flavored markdown, `[[wiki-links]]` en mermaid-diagrammen.
+
+Open source (MIT), zelfstandig, zonder externe diensten. Zie het plan in de canvas "Plan: lokale markdown-wiki".
+
+## Bouwen
+
+```bash
+cargo build --release
+```
+
+## Gebruik
+
+```bash
+./target/release/markdown-wiki <pad-naar-wiki-map> --port 3000
+```
+
+Open `http://localhost:3000`. Start de server vanuit de projectmap, zodat `assets/` gevonden wordt.
+
+## Demo
+
+```bash
+./target/release/markdown-wiki ./demo-wiki --port 3000
+```
+
+## Conventies
+
+- `.md` en `.markdown` worden gerenderd; verborgen mappen/bestanden (beginnend met `.`) worden overgeslagen
+- `index.md` in een map is de sectiepagina van die map; in de root is het de startpagina
+- Mappen zonder `index.md` zijn navigatiegroepen
+- `[[naam]]`, `[[naam|label]]` en `[[map/naam]]` koppelen pagina's; ontbrekende doelen zijn klikbaar en openen de editor om de pagina aan te maken
+- Wiki-links binnen code (blokken en inline) blijven letterlijk
+- Onderaan elke pagina: terugverwijzingen (backlinks)
+- De server leest bij elk verzoek opnieuw in: aanpassingen aan bestanden zijn direct zichtbaar
+- Luistert alleen op `127.0.0.1`, dus niet bereikbaar van buiten je machine
+
+## Zoeken (V2)
+
+Zoekveld boven de boom in de zijkbalk. Zoekt hoofdletterongevoelig in paginatitels, bestandspaden en de volledige tekst; treffers worden ge-highlight in het fragment.
+
+## Bewerken (V3)
+
+- **✏️ Bewerken** linksboven op elke pagina opent de ruwe markdown in een tekstveld
+- **Opslaan** schrijft direct naar het bestand en keert terug naar de gerenderde pagina
+- Een klik op een rode (nog niet bestaande) wiki-link opent de editor om die pagina aan te maken
+- Paden worden gevalideerd: `..` en absolute paden worden geweigerd
+- **➕ Nieuw** in de paginabalk opent een formulier voor een nieuwe pagina of een nieuwe map (namen worden geslugified, paden gevalideerd)
+
+## Git (V3, optioneel)
+
+Is de wiki-map een git-checkout, dan toont de server (via de `git`-cli): de huidige **branch** en **laatste commit** in de zijkbalk, en per pagina de **laatste wijziging** (datum + auteur) onder de inhoud. Zonder repo verdwijnen deze regels stilzwijgend.
+
+## Mermaid-diagrammen (V4)
+
+Een code-blok met taal `mermaid` wordt in de browser als diagram gerenderd:
+
+````markdown
+```mermaid
+graph TD
+    A[Start] --> B{Keuze}
+    B -->|ja| C[Doorgaan]
+    B -->|nee| D[Stop]
+```
+````
+
+- De server levert `assets/mermaid.min.js` zelf (mermaid 11, MIT-licentie, zie `assets/mermaid-LICENSE`); geen CDN, geen internet nodig
+- Het diagram volgt het donker/licht thema van de wiki
+- Mermaid-inhoud wordt niet als wiki-link of markdown geïnterpreteerd
+- Lukt renderen niet, of ontbreekt het bestand, dan zie je de platte diagramcode als fallback
+
+## Status
+
+- **V1** ✅: boom, sectiepagina's, markdown, wiki-links, backlinks, breadcrumbs, donker/licht thema
+- **V2** ✅: zoeken in titels, paden en volledige tekst
+- **V3** ✅: git-integratie (branch/commit/laatste wijziging), bewerken en pagina's aanmaken
+- **V4** ✅: mermaid-diagrammen, lokaal geleverd met fallback
+- **V5** ✅: knop voor nieuwe pagina/map (formulier, pad-validatie, lege mappen tonen netjes)
+- **Idee voor later**: export als statische site

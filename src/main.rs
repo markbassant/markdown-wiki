@@ -596,6 +596,9 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 .btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
 .btn-primary:hover{background:var(--accent);filter:brightness(1.1)}
 .editform .hint{color:var(--muted);font-size:13px}
+.newform fieldset{border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin:14px 0}
+.newform legend{font-weight:600;font-size:14px;padding:0 6px}
+.newform input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:inherit;font:inherit;margin:8px 0}
 .savedflash{background:var(--ok);color:#fff;padding:10px 16px;border-radius:8px;margin-bottom:16px}
 pre.mermaid{background:var(--bg2);border:1px solid var(--border);text-align:center;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;color:var(--muted)}
 pre.mermaid svg{max-width:100%;height:auto}
@@ -751,6 +754,46 @@ fn edit_link_html(rel: &str) -> String {
     )
 }
 
+/// Knop voor nieuwe pagina of map, verwijst naar het aanmaakformulier.
+fn new_link_html(dir: &str) -> String {
+    format!(
+        "<a class=\"editlink\" href=\"/new?dir={}\" title=\"Nieuwe pagina of map aanmaken\">➕ Nieuw</a>",
+        query_encode(dir)
+    )
+}
+
+/// Formulier voor een nieuwe pagina of een nieuwe map.
+fn render_new_form(wiki: &Wiki, tree: &DirNode, dir: &str, git_badge: &str) -> String {
+    let shown_dir = if dir.trim().is_empty() {
+        "wiki-hoofdmap".to_string()
+    } else {
+        dir.to_string()
+    };
+    // Ongeldige dirs toon je niet in het formulier; aanmaken valideert opnieuw.
+    let safe_dir = if dir.starts_with('/') || dir.contains("..") { "" } else { dir };
+    let content = format!(
+        "<div id=\"content\"><h1>Nieuw</h1>\
+<p>Aanmaken in: <code>{}</code></p>\
+<form class=\"editform newform\" action=\"/new\" method=\"get\">\
+<fieldset><legend>Nieuwe pagina (.md)</legend>\
+<input type=\"hidden\" name=\"dir\" value=\"{}\">\
+<input type=\"text\" name=\"name\" placeholder=\"Naam van de pagina\" required autofocus>\
+<div class=\"bar\"><button class=\"btn btn-primary\" type=\"submit\">📄 Pagina aanmaken</button></div>\
+</fieldset></form>\
+<form class=\"editform newform\" action=\"/mkdir\" method=\"post\">\
+<fieldset><legend>Nieuwe map</legend>\
+<input type=\"hidden\" name=\"dir\" value=\"{}\">\
+<input type=\"text\" name=\"name\" placeholder=\"Naam van de map\" required>\
+<div class=\"bar\"><button class=\"btn\" type=\"submit\">📁 Map aanmaken</button></div>\
+</fieldset></form>\
+</div>",
+        esc_html(&shown_dir),
+        esc_html(safe_dir),
+        esc_html(safe_dir),
+    );
+    page_shell(&wiki.root.display().to_string(), git_badge, breadcrumbs(None), "", tree, "", content)
+}
+
 fn render_page(wiki: &Wiki, pages: &[Page], tree: &DirNode, page: &Page, git_badge: &str) -> String {
     let rel_dir = dir_of(&page.rel_path);
     let body = render_markdown(&page.body, pages, rel_dir, wiki);
@@ -782,7 +825,7 @@ fn render_page(wiki: &Wiki, pages: &[Page], tree: &DirNode, page: &Page, git_bad
         &wiki.root.display().to_string(),
         git_badge,
         breadcrumbs(Some(&page.rel_path)),
-        &edit_link_html(&page.rel_path),
+        &format!("{}{}", edit_link_html(&page.rel_path), new_link_html(rel_dir)),
         tree,
         &page.rel_path,
         content,
@@ -798,12 +841,28 @@ fn render_dir(wiki: &Wiki, pages: &[Page], tree: &DirNode, dir_rel: &str, git_ba
     if let Some(p) = pages.iter().find(|p| p.rel_path.eq_ignore_ascii_case(&wanted)) {
         return Some(render_page(wiki, pages, tree, p, git_badge));
     }
+    static EMPTY: DirNode = DirNode { subdirs: BTreeMap::new(), pages: Vec::new() };
     let mut node = tree;
+    let mut found = true;
     if !dir_rel.is_empty() {
         for part in dir_rel.split('/') {
-            node = node.subdirs.get(part)?;
+            match node.subdirs.get(part) {
+                Some(n) => node = n,
+                None => {
+                    found = false;
+                    break;
+                }
+            }
         }
     }
+    // Nette lege map (net aangemaakt, nog zonder pagina's) bestaat wel op schijf.
+    let node = if found {
+        node
+    } else if !dir_rel.is_empty() && wiki.root.join(dir_rel).is_dir() {
+        &EMPTY
+    } else {
+        return None;
+    };
     let mut list = String::new();
     for (name, _sub) in &node.subdirs {
         list.push_str(&format!(
@@ -834,7 +893,7 @@ fn render_dir(wiki: &Wiki, pages: &[Page], tree: &DirNode, dir_rel: &str, git_ba
         &wiki.root.display().to_string(),
         git_badge,
         breadcrumbs(if dir_rel.is_empty() { None } else { Some(dir_rel) }),
-        "",
+        &new_link_html(dir_rel),
         tree,
         "",
         content,
@@ -989,6 +1048,27 @@ fn new_page_path(root: &Path, name: &str, dir: &str) -> Option<String> {
         candidate = format!("{}{}-{}.md", base, slug, n);
     }
     Some(candidate)
+}
+
+/// Valideert en normaliseert een nieuwe mapnaam binnen een parent-map.
+fn safe_new_dir(dir: &str, name: &str) -> Option<String> {
+    if dir.starts_with('/') || dir.contains("..") {
+        return None;
+    }
+    for part in dir.split('/') {
+        if part == ".." || part == "." || part.starts_with('.') {
+            return None;
+        }
+    }
+    let slug = slugify_file(name);
+    if slug.is_empty() || slug.starts_with('.') {
+        return None;
+    }
+    if dir.trim().is_empty() {
+        Some(slug)
+    } else {
+        Some(format!("{}/{}", dir.trim().trim_end_matches('/'), slug))
+    }
 }
 
 /// Formulierdata parsen (application/x-www-form-urlencoded).
@@ -1198,11 +1278,20 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                 _ => respond(stream, "404 Not Found", "text/html; charset=utf-8", b"<!doctype html><meta charset=\"utf-8\"><body><h1>404</h1><p>Pagina bestaat niet.</p>"),
             }
         }
-        // V3: nieuwe pagina aanmaken (?name=...&dir=...)
+        // V3/V5: nieuwe pagina aanmaken (?name=...&dir=...); zonder name -> formulier
         ("GET", "/new") => {
             let form = parse_form(&query_str);
             let name = form_param(&form, "name").unwrap_or("");
             let dir = form_param(&form, "dir").unwrap_or("");
+            if name.trim().is_empty() {
+                respond(
+                    stream,
+                    "200 OK",
+                    "text/html; charset=utf-8",
+                    render_new_form(wiki, &tree, dir, &badge).as_bytes(),
+                );
+                return;
+            }
             match new_page_path(&wiki.root, name, dir) {
                 Some(rel) => {
                     let title = name.trim();
@@ -1234,6 +1323,21 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                     }
                 }
                 None => respond(stream, "400 Bad Request", "text/plain; charset=utf-8", b"Ongeldig pad"),
+            }
+        }
+        // V5: nieuwe map aanmaken (POST)
+        ("POST", "/mkdir") => {
+            let form = parse_form(&body);
+            let dir = form_param(&form, "dir").unwrap_or("");
+            let name = form_param(&form, "name").unwrap_or("");
+            match safe_new_dir(dir, name) {
+                Some(rel) => {
+                    match fs::create_dir_all(wiki.root.join(&rel)) {
+                        Ok(()) => respond_redirect(stream, &format!("/dir/{}", url_encode(&rel))),
+                        Err(_) => respond(stream, "500 Internal Server Error", "text/plain; charset=utf-8", b"Kan map niet aanmaken"),
+                    }
+                }
+                None => respond(stream, "400 Bad Request", "text/plain; charset=utf-8", b"Ongeldige naam"),
             }
         }
         ("GET", _) | ("HEAD", _) => respond(
@@ -1289,7 +1393,7 @@ fn main() {
     } else {
         "mermaid: uit (assets/mermaid.min.js niet gevonden)"
     };
-    println!("Markdown Wiki v0.3");
+    println!("Markdown Wiki v0.4");
     println!("  map    : {}", wiki.root.display());
     println!("  {}  url    : http://localhost:{}", git, port);
     println!("  {}", mermaid);
