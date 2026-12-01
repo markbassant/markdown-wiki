@@ -942,9 +942,11 @@ fn edit_link_html(rel: &str) -> String {
 }
 
 /// Knop voor nieuwe pagina of map, verwijst naar het aanmaakformulier.
+/// V14: plus een import-knop (bestand uit de wiki-map kiezen en uploaden).
 fn new_link_html(dir: &str) -> String {
     format!(
-        "<a class=\"editlink\" href=\"/new?dir={}\" title=\"Nieuwe pagina of map aanmaken\">➕ Nieuw</a>",
+        "<a class=\"editlink\" href=\"/new?dir={}\" title=\"Nieuwe pagina of map aanmaken\">➕ Nieuw</a> <a class=\"editlink\" href=\"/import?dir={}\" title=\"Bestand in de wiki importeren\">📥 Importeren</a>",
+        query_encode(dir),
         query_encode(dir)
     )
 }
@@ -1710,7 +1712,8 @@ fn respond_redirect(stream: &mut TcpStream, location: &str) {
 }
 
 /// Leest het volledige verzoek (headers + body volgens Content-Length).
-fn read_request(stream: &mut TcpStream) -> Option<(String, String, String)> {
+/// V14: de body wordt ook als ruwe bytes teruggegeven (binaire uploads, bijv. pdf/docx).
+fn read_request(stream: &mut TcpStream) -> Option<(String, String, String, Vec<u8>)> {
     const MAX: usize = 16 * 1024 * 1024;
     let mut data: Vec<u8> = Vec::with_capacity(8192);
     let mut tmp = [0u8; 8192];
@@ -1758,6 +1761,7 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, String, String)> {
         method,
         target,
         String::from_utf8_lossy(&body).into_owned(),
+        body,
     ))
 }
 
@@ -1766,7 +1770,7 @@ fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
-    let (method, target, body) = match read_request(stream) {
+    let (method, target, body, raw_body) = match read_request(stream) {
         Some(r) => r,
         None => return,
     };
@@ -1852,6 +1856,32 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                 format!("Export mislukt: {}", e).as_bytes(),
             ),
         },
+        // V14: importformulier (bestand kiezen en uploaden)
+        ("GET", "/import") | ("HEAD", "/import") => {
+            let form = parse_form(&query_str);
+            let dir = form_param(&form, "dir").unwrap_or("");
+            let body = render_import_form(wiki, &tree, dir, &badge);
+            respond(stream, "200 OK", "text/html; charset=utf-8", body.as_bytes());
+        }
+        // V14: het bestand zelf (raw bytes in de body, naam en map in de querystring)
+        ("POST", p) if p.starts_with("/import") => {
+            let form = parse_form(&query_str);
+            let dir = form_param(&form, "dir").unwrap_or("");
+            let name = form_param(&form, "name").unwrap_or("");
+            match safe_import(dir, name) {
+                Some(rel) => {
+                    let abs = wiki.root.join(&rel);
+                    if let Some(parent) = abs.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    match fs::write(&abs, &raw_body) {
+                        Ok(()) => respond(stream, "200 OK", "text/plain; charset=utf-8", rel.as_bytes()),
+                        Err(_) => respond(stream, "500 Internal Server Error", "text/plain; charset=utf-8", b"Kan bestand niet opslaan"),
+                    }
+                }
+                None => respond(stream, "400 Bad Request", "text/plain; charset=utf-8", b"Ongeldig bestand of pad"),
+            }
+        }
         ("GET", p) if p.starts_with("/page/") => {
             let rel = url_decode(p.strip_prefix("/page/").unwrap_or(""));
             match pages.iter().find(|pg| pg.rel_path == rel) {
@@ -2352,6 +2382,91 @@ Zoeken werkt via <code>zoek.html</code>; bewerken kan alleen in de wiki zelf.</p
         "",
         content,
     )
+}
+
+// ---------------------------------------------------------------------------
+// V14: bestanden importeren (upload)
+// ---------------------------------------------------------------------------
+
+/// V14: importformulier. De browser leest het bestand als bytes en POST ze
+/// naar /import?dir=...&name=...; de server schrijft ze weg en geeft het
+/// doelpad terug als platte tekst (geen redirects volgen in fetch, dus de
+/// browser stuurt zichzelf door).
+fn render_import_form(wiki: &Wiki, tree: &DirNode, dir: &str, git_badge: &str) -> String {
+    let shown_dir = if dir.trim().is_empty() {
+        "wiki-hoofdmap".to_string()
+    } else {
+        dir.to_string()
+    };
+    // Ongeldige dirs toon je niet in het formulier; import valideert opnieuw.
+    let safe_dir = if dir.starts_with('/') || dir.contains("..") { "" } else { dir };
+    let cancel_url = if safe_dir.trim().is_empty() {
+        "/".to_string()
+    } else {
+        format!("/dir/{}", url_encode(safe_dir))
+    };
+    let content = format!(
+        "<div id=\"content\"><h1>Importeren</h1>\
+<p>Bestand importeren in: <code>{}</code>. Toegestaan: <code>.md</code>, <code>.markdown</code>, <code>.xml</code>, <code>.docx</code>, <code>.xlsx</code>, <code>.pdf</code>; maximaal 16 MB.</p>\
+<form class=\"editform newform\" id=\"impform\">\
+<fieldset><legend>Bestand kiezen</legend>\
+<input type=\"hidden\" id=\"impdir\" value=\"{}\">\
+<input type=\"file\" id=\"impfile\" required autofocus>\
+<div class=\"bar\"><button class=\"btn btn-primary\" type=\"submit\">📥 Importeren</button> \
+<a class=\"btn\" href=\"{}\">Annuleren</a></div>\
+<p class=\"hint\" id=\"impmsg\"></p>\
+</fieldset></form>\
+<script>(function(){{\
+var f=document.getElementById('impform'),i=document.getElementById('impfile'),m=document.getElementById('impmsg');\
+f.addEventListener('submit',function(e){{\
+e.preventDefault();\
+var file=i.files[0];\
+if(!file){{return;}}\
+if(file.size>16*1024*1024){{m.textContent='Bestand is groter dan 16 MB.';return;}}\
+var dir=document.getElementById('impdir').value;\
+var url='/import?dir='+encodeURIComponent(dir)+'&name='+encodeURIComponent(file.name);\
+m.textContent='Uploaden…';\
+fetch(url,{{method:'POST',body:file}}).then(function(r){{\
+if(!r.ok){{return r.text().then(function(t){{throw new Error(t||'Import mislukt');}});}}\
+return r.text();\
+}}).then(function(rel){{\
+if(rel){{location.href='/page/'+encodeURIComponent(rel);}}\
+}}).catch(function(err){{\
+m.textContent='Import mislukt: '+String(err);\
+}});\
+}});\
+}})();</script></div>",
+        esc_html(&shown_dir),
+        esc_html(safe_dir),
+        cancel_url
+    );
+    page_shell(&wiki.root.display().to_string(), git_badge, breadcrumbs(None), "", tree, "", content)
+}
+
+/// V14: valideert map + bestandsnaam voor een import. De naam wordt gesanitized
+/// (slugify), de extensie moet op de whitelist staan. Geeft het relatieve doelpad terug.
+fn safe_import(dir: &str, name: &str) -> Option<String> {
+    if dir.starts_with('/') || dir.contains("..") {
+        return None;
+    }
+    for part in dir.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.starts_with('.') {
+            return None;
+        }
+    }
+    let slug = slugify_file(name);
+    if slug.is_empty() || slug.starts_with('.') || slug.matches('.').count() > 1 {
+        return None;
+    }
+    let ext_ok = is_markdown(&slug) || is_xml(&slug) || is_docx(&slug) || is_xlsx(&slug) || is_pdf(&slug);
+    if !ext_ok {
+        return None;
+    }
+    if dir.trim().is_empty() {
+        Some(slug)
+    } else {
+        Some(format!("{}/{}", dir.trim().trim_end_matches('/'), slug))
+    }
 }
 
 fn main() {
