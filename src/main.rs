@@ -29,6 +29,8 @@ struct Page {
     is_docx: bool,
     /// V8: true voor .xlsx-bestanden, gerenderd in de browser met SheetJS.
     is_xlsx: bool,
+    /// V12: true voor .pdf-bestanden, gerenderd in de browser met pdf.js.
+    is_pdf: bool,
 }
 
 /// Boom voor de zijkbalt: mappen -> kinderen (mappen en pagina's).
@@ -138,6 +140,7 @@ impl Wiki {
                         is_xml: true,
                         is_docx: false,
                         is_xlsx: false,
+                        is_pdf: false,
                     });
                 }
             } else if is_docx(&name) {
@@ -150,6 +153,7 @@ impl Wiki {
                     is_xml: false,
                     is_docx: true,
                     is_xlsx: false,
+                    is_pdf: false,
                 });
             } else if is_xlsx(&name) {
                 let slug = stem(&name);
@@ -161,6 +165,19 @@ impl Wiki {
                     is_xml: false,
                     is_docx: false,
                     is_xlsx: true,
+                    is_pdf: false,
+                });
+            } else if is_pdf(&name) {
+                let slug = stem(&name);
+                out.push(Page {
+                    rel_path: rel_child,
+                    slug: slug.clone(),
+                    title: slug,
+                    body: String::new(),
+                    is_xml: false,
+                    is_docx: false,
+                    is_xlsx: false,
+                    is_pdf: true,
                 });
             } else if is_markdown(&name) {
                 if let Ok(raw) = fs::read_to_string(&path) {
@@ -179,6 +196,7 @@ impl Wiki {
                         is_xml: false,
                         is_docx: false,
                         is_xlsx: false,
+                        is_pdf: false,
                     });
                 }
             }
@@ -255,6 +273,11 @@ fn is_xlsx(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".xlsx")
 }
 
+/// V12: .pdf-bestanden worden als document-pagina's meegelezen (viewer in de browser).
+fn is_pdf(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".pdf")
+}
+
 /// V8: icoon per paginatype in boom, maplijsten en startscherm.
 fn page_icon(p: &Page) -> &'static str {
     if p.is_xml {
@@ -263,6 +286,8 @@ fn page_icon(p: &Page) -> &'static str {
         "📘"
     } else if p.is_xlsx {
         "📊"
+    } else if p.is_pdf {
+        "📕"
     } else {
         "📄"
     }
@@ -1068,12 +1093,33 @@ fn render_office_page(wiki: &Wiki, tree: &DirNode, page: &Page, git_badge: &str)
     let raw_url = format!("/raw/{}", url_encode(&page.rel_path));
     let (icon, soort) = if page.is_docx {
         ("📘", "Word-document")
+    } else if page.is_pdf {
+        ("📕", "PDF-document")
     } else {
         ("📊", "Spreadsheet")
+    };
+    // V11/V12: conversieknop voor .docx en .pdf; maakt naam.md naast het origineel (server bouwt
+    // de doelpaden, de browser converteert met mammoth resp. pdf.js en slaat op via /save).
+    let md_bar = if page.is_docx || page.is_pdf {
+        let suffix = if page.is_docx { ".docx" } else { ".pdf" };
+        let md_rel = format!(
+            "{}.md",
+            page.rel_path.strip_suffix(suffix).unwrap_or(&page.rel_path)
+        );
+        format!(
+            "<p><button class=\"btn\" id=\"mkmd\" data-rel=\"{}\" data-raw=\"{}\" data-edit=\"{}\">📝 Markdown-versie maken</button> <span class=\"hint\">maakt <code>{}</code> naast het origineel en opent die in de editor</span></p>",
+            esc_html(&md_rel),
+            format!("/raw/{}", url_encode(&md_rel)),
+            format!("/edit/{}", url_encode(&md_rel)),
+            esc_html(&md_rel)
+        )
+    } else {
+        String::new()
     };
     let content = format!(
         "<div id=\"content\"><h1>{} {}</h1>\
 <p>{} <code>{}</code>. De inhoud wordt in de browser gerenderd.</p>\
+{}\
 <div id=\"office-view\" data-src=\"{}\" data-kind=\"{}\">\
 <p style=\"color:#c33\">Weergave mislukt: JavaScript staat uit, of de benodigde assets ontbreken.</p>\
 </div></div>",
@@ -1081,13 +1127,101 @@ fn render_office_page(wiki: &Wiki, tree: &DirNode, page: &Page, git_badge: &str)
         esc_html(&page.title),
         soort,
         esc_html(&page.rel_path),
+        md_bar,
         raw_url,
-        if page.is_docx { "docx" } else { "xlsx" }
+        if page.is_docx { "docx" } else if page.is_pdf { "pdf" } else { "xlsx" }
     );
-    // De viewerscripts: jszip + docx-preview voor .docx, SheetJS voor .xlsx.
-    let scripts = if page.is_docx {
+    // De viewerscripts: pdf.js voor .pdf, jszip + docx-preview voor .docx, SheetJS voor .xlsx.
+    let scripts = if page.is_pdf {
+        "<script src=\"/assets/pdf.min.js\"></script>\
+<script>(function(){\
+var box=document.getElementById('office-view');\
+box.textContent='PDF laden…';\
+if(window.pdfjsLib){window.pdfjsLib.GlobalWorkerOptions.workerSrc='/assets/pdf.worker.min.js';}\
+fetch(box.dataset.src).then(function(r){return r.arrayBuffer();}).then(function(buf){\
+return window.pdfjsLib.getDocument({data:buf}).promise;\
+}).then(function(pdf){\
+box.textContent='';\
+var seq=Promise.resolve();\
+for(var n=1;n<=pdf.numPages;n++){\
+(function(i){seq=seq.then(function(){return pdf.getPage(i).then(function(pg){\
+var vp=pg.getViewport({scale:1.5});\
+var c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;\
+c.style.cssText='max-width:100%;height:auto;border:1px solid var(--border,#ccc);border-radius:8px;margin:8px 0;box-shadow:0 1px 3px rgba(0,0,0,.12)';\
+box.appendChild(c);\
+return pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;\
+});});})(n);\
+}\
+return seq;\
+}).catch(function(err){\
+box.innerHTML='<p style=\"color:#c33\">PDF-weergave mislukt: '+String(err)+'</p>';\
+});\
+function pdfToMarkdown(pdf){\
+var pages=[],heights=[],seq=Promise.resolve();\
+for(var n=1;n<=pdf.numPages;n++){\
+(function(i){seq=seq.then(function(){return pdf.getPage(i).then(function(pg){\
+return pg.getTextContent().then(function(tc){\
+var lines={};\
+tc.items.forEach(function(it){\
+if(!it.str||!it.str.trim()){return;}\
+var h=Math.abs(it.transform[3])||Math.abs(it.transform[0])||10;\
+var key=String(Math.round(it.transform[5]/2)*2);\
+(lines[key]=lines[key]||[]).push({x:it.transform[4],s:it.str,h:h});\
+});\
+var ys=Object.keys(lines).map(Number).sort(function(a,b){return b-a;});\
+var pageLines=ys.map(function(y){\
+var its=lines[String(y)].sort(function(a,b){return a.x-b.x;});\
+return {text:its.map(function(o){return o.s;}).join('').replace(/\\s+/g,' ').trim(),h:Math.max.apply(null,its.map(function(o){return o.h;}))};\
+}).filter(function(l){return l.text;});\
+pageLines.forEach(function(l){heights.push(Math.round(l.h));});\
+pages.push(pageLines);\
+});\
+});});})(n);\
+}\
+return seq.then(function(){\
+var counts={};heights.forEach(function(h){counts[h]=(counts[h]||0)+1;});\
+var body=10,best=0;Object.keys(counts).forEach(function(h){if(counts[h]>best){best=counts[h];body=+h;}});\
+var md=[];\
+pages.forEach(function(pageLines){\
+pageLines.forEach(function(l){\
+var m='';\
+if(l.h>=body*1.9){m='# ';}else if(l.h>=body*1.45){m='## ';}else if(l.h>=body*1.2){m='### ';}\
+if(m&&md.length&&!/^#{1,3} /.test(md[md.length-1])){md.push('');}\
+md.push(m+l.text);md.push('');\
+});\
+if(md.length){md.push('');}\
+});\
+return md.join('\\n').replace(/\\n{3,}/g,'\\n\\n').trim()+'\\n';\
+});\
+}\
+var mk=document.getElementById('mkmd');\
+if(mk&&window.pdfjsLib){\
+mk.addEventListener('click',function(){\
+mk.disabled=true;mk.textContent='Converteren…';\
+fetch(mk.dataset.raw).then(function(r){\
+if(r.ok&&!confirm('Er bestaat al een markdown-versie van dit document. Overschrijven?')){\
+throw new Error('geannuleerd');\
+}\
+return fetch(box.dataset.src);\
+}).then(function(r){return r.arrayBuffer();}).then(function(buf){\
+return window.pdfjsLib.getDocument({data:buf}).promise;\
+}).then(function(pdf){\
+return pdfToMarkdown(pdf);\
+}).then(function(md){\
+return fetch('/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'rel='+encodeURIComponent(mk.dataset.rel)+'&content='+encodeURIComponent(md)});\
+}).then(function(){\
+location.href=mk.dataset.edit;\
+}).catch(function(err){\
+mk.disabled=false;mk.textContent='📝 Markdown-versie maken';\
+if(String(err)!='Error: geannuleerd'){alert('Conversie mislukt: '+String(err));}\
+});\
+});\
+}\
+})();</script>"
+    } else if page.is_docx {
         "<script src=\"/assets/jszip.min.js\"></script>\
 <script src=\"/assets/docx-preview.min.js\"></script>\
+<script src=\"/assets/mammoth.browser.min.js\"></script>\
 <script>(function(){\
 var box=document.getElementById('office-view');\
 box.textContent='Document laden…';\
@@ -1096,6 +1230,28 @@ return window.docx.renderAsync(buf,box,null,{inWrapper:true});\
 }).catch(function(err){\
 box.innerHTML='<p style=\"color:#c33\">Docx-weergave mislukt: '+String(err)+'</p>';\
 });\
+var mk=document.getElementById('mkmd');\
+if(mk&&window.mammoth){\
+mk.addEventListener('click',function(){\
+mk.disabled=true;mk.textContent='Converteren…';\
+fetch(mk.dataset.raw).then(function(r){\
+if(r.ok&&!confirm('Er bestaat al een markdown-versie van dit document. Overschrijven?')){\
+throw new Error('geannuleerd');\
+}\
+return fetch(box.dataset.src);\
+}).then(function(r){return r.arrayBuffer();}).then(function(buf){\
+return window.mammoth.convertToMarkdown({arrayBuffer:buf});\
+}).then(function(res){\
+var md=res.value.replace(/!\\[[^\\]]*\\]\\(data:[^)]*\\)/g,'');\
+return fetch('/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'rel='+encodeURIComponent(mk.dataset.rel)+'&content='+encodeURIComponent(md)});\
+}).then(function(){\
+location.href=mk.dataset.edit;\
+}).catch(function(err){\
+mk.disabled=false;mk.textContent='📝 Markdown-versie maken';\
+if(String(err)!='Error: geannuleerd'){alert('Conversie mislukt: '+String(err));}\
+});\
+});\
+}\
 })();</script>"
     } else {
         "<script src=\"/assets/xlsx.full.min.js\"></script>\
@@ -1224,7 +1380,7 @@ fn render_search(wiki: &Wiki, tree: &DirNode, q: &str, git_badge: &str) -> Strin
         .scan()
         .0
         .into_iter()
-        .filter(|p| !(p.is_xml || p.is_docx || p.is_xlsx))
+        .filter(|p| !(p.is_xml || p.is_docx || p.is_xlsx || p.is_pdf))
         .collect();
     let hits = search(&pages, q);
     let results = if q.trim().is_empty() {
@@ -1414,6 +1570,9 @@ fn safe_raw_rel(rel: &str) -> Option<(String, &'static str)> {
             rel,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ));
+    }
+    if is_pdf(&rel) {
+        return Some((rel, "application/pdf"));
     }
     if !is_xml(&rel) {
         return None;
@@ -1690,7 +1849,7 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                     render_archimate_page(wiki, &tree, pg, &badge).as_bytes(),
                 ),
                 // V8: .docx/.xlsx als viewer-pagina (rendering in de browser).
-                Some(pg) if pg.is_docx || pg.is_xlsx => respond(
+                Some(pg) if pg.is_docx || pg.is_xlsx || pg.is_pdf => respond(
                     stream,
                     "200 OK",
                     "text/html; charset=utf-8",

@@ -43,12 +43,15 @@ Code-blokken met taal `mermaid` worden in de browser gerenderd met lokaal meegel
 - Ruwe XML via `/raw/<pad>.xml` (padgevalideerd)
 - Eenvoudigere views kun je ook als mermaid-flowchart schrijven (zie [archimate](/page/docs/referentie/archimate.md))
 
-## Office-bestanden (V8)
+## Office- en PDF-bestanden (V8, V11, V12)
 
-- `.docx`-bestanden in de wikimap verschijnen als 📘 in de zijkbalk en maplijsten; openen rendert het document in de browser met de lokale `docx-preview.min.js` (+ `jszip.min.js`)
-- `.xlsx`-bestanden idem als 📊, gerenderd met de lokale `xlsx.full.min.js` (SheetJS); alle tabbladen worden onder elkaar getoond als tabellen
+- **📘 `.docx`**-bestanden in de wikimap verschijnen als 📘 in de zijkbalk en maplijsten; openen rendert het document in de browser met de lokale `docx-preview.min.js` (+ `jszip.min.js`)
+- **📊 `.xlsx`**-bestanden idem als 📊, gerenderd met de lokale `xlsx.full.min.js` (SheetJS); alle tabbladen worden onder elkaar getoond als tabellen
+- **📕 `.pdf`**-bestanden verschijnen als 📕 en worden pagina voor pagina gerenderd met de lokale `pdf.min.js` + `pdf.worker.min.js` (pdf.js)
+- Op een docx-pagina maakt de knop **📝 Markdown-versie maken** met mammoth (lokaal, Apache-2.0) een markdownversie: opgeslagen als `naam.md` naast het origineel en direct geopend in de editor; bestaat het bestand al, dan vraagt de browser eerst om bevestiging; inline-afbeeldingen worden weggelaten
+- Op een pdf-pagina werkt dezelfde knop via tekstextractie met pdf.js; koppen worden afgeleid uit de lettergrootte, maar een pdf heeft geen semantische structuur, dus het resultaat is een startpunt om in de editor op te schonen
 - De binaire bestanden worden geleverd via `/raw/<pad>` (padgevalideerd, juist mimetype)
-- Zoeken doorzoekt geen Office-bestanden (alleen markdown-pagina's)
+- Zoeken doorzoekt geen Office- of PDF-bestanden (alleen markdown-pagina's)
 - Alles blijft lokaal: geen CDN, geen upload
 
 ## Git (V3, V7, V7.1)

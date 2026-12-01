@@ -46,9 +46,9 @@ De map `repos/docs` beschrijft het product en bevat levende voorbeelden (mermaid
 ./target/release/markdown-wiki ./repos/docs --port 3000
 ```
 
-## Office-bestanden (V8)
+## Office- en PDF-bestanden (V8, V11, V12)
 
-`.docx`- en `.xlsx`-bestanden in de wikimap worden gescand en verschijnen als 📘 resp. 📊 in de zijkbalk. Openen rendert de inhoud in de browser met lokaal meegeleverde, open-sourcebibliotheken (docx-preview + JSZip voor Word, SheetJS voor Excel; MIT/Apache-2.0, geen CDN). De binaire bestanden worden padgevalideerd geleverd via `/raw/<pad>`. Voorbeelden staan in `repos/docs/voorbeelden/`.
+`.docx`-, `.xlsx`- en `.pdf`-bestanden in de wikimap worden gescand en verschijnen als 📘 resp. 📊 en 📕 in de zijkbalk. Openen rendert de inhoud in de browser met lokaal meegeleverde, open-sourcebibliotheken (docx-preview + JSZip voor Word, SheetJS voor Excel, pdf.js voor PDF; MIT/Apache-2.0, geen CDN). De binaire bestanden worden padgevalideerd geleverd via `/raw/<pad>`. Op een docx-pagina maakt de knop **📝 Markdown-versie maken** (mammoth, lokaal, Apache-2.0) een `naam.md` naast het origineel en opent die direct in de editor; op een pdf-pagina werkt dezelfde knop via tekstextractie met pdf.js (koppen afgeleid uit lettergrootte; een pdf heeft geen semantische structuur, dus het resultaat is een startpunt om op te schonen). Voorbeelden staan in `repos/docs/voorbeelden/`.
 
 ## Conventies
 
@@ -98,7 +98,7 @@ graph TD
 
 ## Statische assets (V6)
 
-De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML, SVG, PNG, JSON), met padvalidatie. Gebruikt voor `mermaid.min.js`, `archimate-renderer.min.js` en de Office-viewers (`docx-preview.min.js`, `jszip.min.js`, `xlsx.full.min.js`).
+De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML, SVG, PNG, JSON), met padvalidatie. Gebruikt voor `mermaid.min.js`, `archimate-renderer.min.js`, de Office- en PDF-viewers (`docx-preview.min.js`, `jszip.min.js`, `xlsx.full.min.js`, `pdf.min.js`, `pdf.worker.min.js`), de docx-naar-markdown-conversie (`mammoth.browser.min.js`) en de editors (`easymde.min.js`, `toastui-editor.min.js`).
 
 ## ArchiMate-exchange-XML (V6)
 
@@ -117,4 +117,6 @@ De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML,
 - **V8** ✅: `.docx`/`.xlsx` als viewer-pagina in de browser (docx-preview, SheetJS, lokaal)
 - **V9** ✅: EasyMDE-editor met toolbar, highlighting en preview (lokaal, fallback op textarea)
 - **V10** ✅: tweede editor naar keuze: Toast UI Editor (MIT, lokaal, Nederlandse interface, donker thema) naast EasyMDE, wisselbaar via de editorbalk
+- **V11** ✅: docx naar markdown: knop op docx-pagina's converteert in de browser (mammoth, lokaal) en opent het nieuwe `naam.md` direct in de editor
+- **V12** ✅: PDF-viewerpagina's met pdf.js (lokaal, incl. worker) plus dezelfde knop Markdown-versie maken via tekstextractie
 - **Idee voor later**: export als statische site
