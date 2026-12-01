@@ -2450,7 +2450,7 @@ fn safe_import(dir: &str, name: &str) -> Option<String> {
         return None;
     }
     for part in dir.split('/') {
-        if part.is_empty() || part == "." || part == ".." || part.starts_with('.') {
+        if part == ".." || part == "." || part.starts_with('.') {
             return None;
         }
     }

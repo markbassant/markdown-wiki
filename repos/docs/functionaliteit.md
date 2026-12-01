@@ -69,4 +69,11 @@ Code-blokken met taal `mermaid` worden in de browser gerenderd met lokaal meegel
 - Editknoppen en de docx/pdf-conversieknop vervallen (die hebben de server nodig); het zoekveld wordt een link naar `zoek.html`, een client-side zoekpagina met inline index (`zoekdata.js`) die ook vanaf schijf werkt
 - Een nieuwe export vervangt de vorige `site/`-map volledig; de bronmap wordt nooit aangeroerd
 
+## Importeren (V14)
+
+- De knop **📥 Importeren** naast ➕ Nieuw op elke contentpagina opent een formulier (route `/import`) om een bestaand bestand in de wiki te zetten
+- Toegestaan: `.md`, `.markdown`, `.xml`, `.docx`, `.xlsx`, `.pdf` (max 16 MB); andere extensies worden geweigerd
+- De bestandsnaam wordt gesanitiseerd: spaties worden streepjes, gevaarlijke tekens vervallen; het bestand komt in de map waar je vandaan kwam
+- Na de import ga je direct naar de nieuwe pagina: pdf/docx/xlsx/xml openen in hun viewer, markdown is bewerkbaar
+
 Zie [Installatie](/page/docs/installatie.md) voor de start-commando's.

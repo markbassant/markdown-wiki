@@ -120,3 +120,4 @@ De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML,
 - **V11** ✅: docx naar markdown: knop op docx-pagina's converteert in de browser (mammoth, lokaal) en opent het nieuwe `naam.md` direct in de editor
 - **V12** ✅: PDF-viewerpagina's met pdf.js (lokaal, incl. worker) plus dezelfde knop Markdown-versie maken via tekstextractie
 - **V13** ✅: knop 🌐 Statische site: genereert de complete wiki als zelfstandige website in de buurmap `site/` (relatieve links, assets mee, client-side zoeken via `zoek.html`)
+- **V14** ✅: knop 📥 Importeren naast ➕ Nieuw: zet een bestaand bestand (md/xml/docx/xlsx/pdf, max 16 MB) rechtstreeks in de wikimap met gesanitiseerde naam
