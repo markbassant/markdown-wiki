@@ -71,6 +71,6 @@ flowchart TB
 
 ## Tips
 
-- Houd per diagram **één viewtype** aan (gelaagd, proces, of motivatie); meng geen lagen door elkaar zonder subgraphs
+- Houd per diagram **een viewtype** aan (gelaagd, proces, of motivatie); meng geen lagen door elkaar zonder subgraphs
 - Maximaal ~10 elementen per view, anders splits je in meerdere pagina's en link ze met `[[wiki-links]]`
 - Voor de officiële volledige ArchiMate-notatie (alle elementen en views) blijft een echte ArchiMate-tool zoals Archi de standaard; deze conventie is bedoeld voor snel leesbare views in de wiki

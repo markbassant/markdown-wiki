@@ -16,12 +16,33 @@ cargo build --release
 ./target/release/markdown-wiki <pad-naar-wiki-map> --port 3000
 ```
 
+Zonder pad-argument serveert de server standaard de map `repos/` naast de opstartmap als wiki-root (V7.1):
+
+```bash
+./target/release/markdown-wiki --port 3000
+```
+
+Een expliciet pad- of URL-argument heeft altijd voorrang.
+
 Open `http://localhost:3000`. Start de server vanuit de projectmap, zodat `assets/` gevonden wordt.
+
+## Git-repo als bron (V7)
+
+In plaats van een map kun je ook een git-URL opgeven:
+
+```bash
+./target/release/markdown-wiki https://github.com/gebruiker/wiki-repo.git --port 3000
+```
+
+- De repo wordt shallow gekloond naar `repos/<naam-uit-url>` naast de opstartmap (deze map wordt bij de start aangemaakt)
+- Bestaat de kloof al, dan wordt bij de start `git pull --ff-only` gedaan; faalt dat, dan wordt de bestaande kloof gewoon geserveerd
+- Opties: `--branch <naam>` en `--refresh <sec>` (periodiek pullen terwijl de server draait)
+- Standaard staat `repos/demo` klaar: een git-repo met de demo-wiki-inhoud en één commit, te serveren met `./target/release/markdown-wiki repos/demo`
 
 ## Demo
 
 ```bash
-./target/release/markdown-wiki ./demo-wiki --port 3000
+./target/release/markdown-wiki ./repos/demo --port 3000
 ```
 
 ## Conventies
@@ -75,7 +96,7 @@ De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML,
 
 ## ArchiMate-exchange-XML (V6)
 
-`.xml`-bestanden in de wikimap worden gescand en verschijnen als 🗺-item in de zijkbalk en maplijsten. Is de XML een ArchiMate-model (Open Group Model Exchange-formaat of Archi-export), dan rendert de pagina alle views als SVG in de browser met `assets/archimate-renderer.min.js` (MIT, lokaal, geen CDN). Herkent de server de XML niet als ArchiMate, dan wordt de ruwe inhoud als codeblok getoond. De ruwe XML wordt geleverd via `/raw/<pad>.xml` (padgevalideerd). Eenvoudigere ArchiMate-views kun je ook als mermaid-flowchart schrijven (zie `demo-wiki/referentie/archimate.md`).
+`.xml`-bestanden in de wikimap worden gescand en verschijnen als 🗺-item in de zijkbalk en maplijsten. Is de XML een ArchiMate-model (Open Group Model Exchange-formaat of Archi-export), dan rendert de pagina alle views als SVG in de browser met `assets/archimate-renderer.min.js` (MIT, lokaal, geen CDN). Herkent de server de XML niet als ArchiMate, dan wordt de ruwe inhoud als codeblok getoond. De ruwe XML wordt geleverd via `/raw/<pad>.xml` (padgevalideerd). Eenvoudigere ArchiMate-views kun je ook als mermaid-flowchart schrijven (zie `repos/demo/referentie/archimate.md`).
 
 ## Status
 
@@ -85,4 +106,6 @@ De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML,
 - **V4** ✅: mermaid-diagrammen, lokaal geleverd met fallback
 - **V5** ✅: knop voor nieuwe pagina/map (formulier, pad-validatie, lege mappen tonen netjes)
 - **V6** ✅: generieke asset-route en ArchiMate-rendering via exchange-XML (PoC)
+- **V7** ✅: git-repo als bron (URL kloont naar `repos/`, `--branch`, `--refresh`, demo-repo standaard aanwezig)
+- **V7.1** ✅: zonder argument is `repos/` de standaard wiki-root
 - **Idee voor later**: export als statische site

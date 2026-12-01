@@ -1,0 +1,69 @@
+---
+title: Plan
+---
+
+# Plan: lokale markdown-wiki (GitHub-achtig, wiki-eerst)
+
+Dit is het projectplan van de markdown-wiki-server, met doelen, principes en mijlpalen.
+
+## 1. Doel
+
+Een generiek systeem dat een directorystructuur met `.md`-bestanden (die ook een git-repo kan zijn) uitleest en presenteert als wiki. De interface voelt als een wiki (zoals Obsidian of de GitHub-wiki), niet als een GitHub-repo met een markdown-viewer.
+
+## 2. Kernprincipes
+
+- **Wiki-eerst**: het hoofdscherm toont de inhoud van een pagina, nooit een bestandslijst
+- **GitHub-ideeën als basis**: boomstructuur, sectiepagina's per map, GitHub-flavored markdown
+- **`index.md`** heeft dezelfde rol als README's op GitHub: sectiepagina van een map
+
+## 3. Interface
+
+### Hoofdscherm
+
+- Startpagina: `index.md` in de root, direct gerenderd als leesbare pagina
+- Fallback: de eerste `.md` in de boom, of een startscherm met "kies een pagina"
+- Map openen mét `index.md`: die wordt gerenderd als sectiepagina van de map
+- Map zonder `index.md`: de map is puur een navigatiegroep
+- Breadcrumbs (`map / submap / pagina`) bovenaan elke pagina
+
+### Zijkbalk
+
+- Volledige bestandsboom van de directorystructuur, inklapbaar
+- Mappen fungeren als wiki-secties; op een map klikken klapt open
+- Altijd zichtbaar, in- en uitklapbaar
+
+## 4. Functionaliteit
+
+- **Inlezen**: map kiezen; alleen `.md`-bestanden (en `.markdown`)
+- **Markdown-rendering**: GitHub-flavored: koppen, lijsten, tabellen, code-blokken, taaklijstjes, links, afbeeldingen, quotes
+- **`[[wiki-links]]`**: linken tussen pagina's op bestandsnaam (zonder extensie); ontbrekende pagina's krijgen een "maak deze pagina"-stijl
+- **Zoeken**: in bestandsnamen én volledige tekst
+- **Backlinks**: onderaan elke pagina, welke pagina's ernaar linken
+- **Thema**: donker/licht
+
+## 5. Randvoorwaarden
+
+- Volledig lokaal, geen upload of internet nodig
+- **Website met server**: de wiki wordt geserveerd door een kleine lokale server in **Rust**, niet als los HTML-bestand; de server leest de map live uit, dus wijzigingen in bestanden zijn direct zichtbaar
+- Werkt met elke willekeurige map, dus ook met een checkout van een git-repo
+- **Open source**: de volledige broncode is publiek en hergebruikbaar (geen propriëtaire afhankelijkheid, zoals bij Obsidian); self-contained, zonder verplichte externe diensten
+
+## 6. Open keuzes
+
+- Afbeeldingen uit de map: ook tonen, of alleen tekst?
+- ~~Git-informatie~~: afgerond in V3
+- ~~Bewerken/opslaan~~: afgerond in V3
+- Export als statische site: open idee
+
+## 7. Mijlpalen
+
+- **V1** ✅ *afgerond*: lokale server die de wiki als website toont: map uitlezen, bestandsboom in zijkbalk, `index.md`-sectiepagina's, markdown-rendering, wiki-links (plus backlinks, breadcrumbs en donker/licht thema als bonus); broncode in `~/markdown-wiki`, demo in `demo-wiki/`
+- **V2** ✅ *afgerond*: zoeken in titels, paden en volledige tekst (zoekveld in de zijkbalk, treffers gehighlight in fragmenten)
+- **V3** ✅ *afgerond*: git-integratie via de git-cli (branch + laatste commit in de zijkbalk, laatste wijziging per pagina), en volledige editor: pagina's bewerken en aanmaken, ook via klikbare ontbrekende wiki-links; paden gevalideerd
+- **V4** ✅ *afgerond*: mermaid-diagrammen: `mermaid` code-blokken worden in de browser gerenderd met lokaal meegeleverde mermaid.js (MIT, geen CDN), thema-bewust (donker/licht), met fallback naar platte code
+- **V5** ✅ *afgerond*: knop voor nieuwe pagina/map (➕ Nieuw): formulier met beide opties, namen worden geslugified, paden gevalideerd; net aangemaakte lege mappen tonen een nette "Lege map"-pagina in plaats van 404
+- **V6** ✅ *afgerond*: ArchiMate-ondersteuning, twee sporen: (1) handgeschreven views als mermaid-flowchart met vaste laag-conventie (zie [archimate](/page/docs/referentie/archimate.md)), (2) het officiële Open Group Model Exchange-XML-formaat: `.xml`-bestanden in de wikimap worden gescand en als wiki-pagina gerenderd (🗺 in sidebar en maplijsten, alle views als SVG in de browser met de lokale lib archimate-renderer, MIT); herkent de server de XML niet als ArchiMate, dan volgt een nette code-weergave
+- **V7** ✅ *afgerond*: git-repo direct als bron: `markdown-wiki <git-url>` herkent http(s)/git@/file-URL's, kloont shallow naar `repos/<naam>` naast de opstartmap, haalt bestaande kloven bij met `git pull --ff-only`; opties `--branch` en `--refresh <sec>`. Standaard staat `repos/demo` klaar als echte git-repo met de demo-wiki-inhoud
+- **V7.1** ✅ *afgerond*: zonder pad-argument start de server standaard met `repos/` naast de opstartmap als wiki-root; een expliciet map- of URL-argument heeft altijd voorrang
+
+Zie ook [Installatie](/page/docs/installatie.md) en [Architectuur](/page/docs/architectuur.md).

@@ -5,6 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 use pulldown_cmark::{html, Options, Parser};
 
@@ -364,6 +365,73 @@ fn git_last_change(root: &Path, rel: &str) -> Option<(String, String)> {
         return None;
     }
     Some((date, author))
+}
+
+// ---------------------------------------------------------------------------
+// Git-repo als bron (V7): URL i.p.v. lokale map
+// ---------------------------------------------------------------------------
+
+/// Herkent git-URL's (http(s), git://, git@, file://).
+fn is_git_url(s: &str) -> bool {
+    let s = s.trim();
+    s.starts_with("http://")
+        || s.starts_with("https://")
+        || s.starts_with("git://")
+        || s.starts_with("git@")
+        || s.starts_with("file://")
+}
+
+/// Kloont de repo (shallow) in de repos-map naast de opstart-directory, of werkt
+/// een bestaande kloof bij. Map: <opstartmap>/repos/<naam-uit-url>.
+fn prepare_repo(url: &str, branch: Option<&str>) -> Result<PathBuf, String> {
+    let base = url
+        .trim()
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("repo")
+        .trim_end_matches(".git");
+    if base.is_empty() || base.starts_with('.') {
+        return Err(format!("kan geen mapnaam afleiden uit '{}'", url));
+    }
+    let cwd = std::env::current_dir().map_err(|e| format!("kan opstartmap niet bepalen: {}", e))?;
+    let dir = cwd.join("repos").join(base);
+    if dir.join(".git").exists() {
+        // Bestaande kloof bijwerken (best-effort; bij fout doorgaan met de oude inhoud).
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["pull", "--ff-only"])
+            .output();
+        match out {
+            Ok(o) if !o.status.success() => eprintln!(
+                "Waarschuwing: git pull faalde ({}), gebruik bestaande kloof",
+                String::from_utf8_lossy(&o.stderr).trim()
+            ),
+            Err(e) => eprintln!("Waarschuwing: git pull kon niet draaien: {}", e),
+            _ => {}
+        }
+    } else {
+        fs::create_dir_all(dir.parent().unwrap_or(&dir))
+            .map_err(|e| format!("kan cache-map niet aanmaken: {}", e))?;
+        let mut cmd = Command::new("git");
+        cmd.arg("clone").arg("--depth").arg("1");
+        if let Some(b) = branch {
+            cmd.arg("--branch").arg(b);
+        }
+        let out = cmd.arg(url).arg(&dir).output();
+        match out {
+            Ok(o) if o.status.success() => {}
+            Ok(o) => {
+                return Err(format!(
+                    "git clone faalde: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                ))
+            }
+            Err(e) => return Err(format!("git clone kon niet draaien: {}", e)),
+        }
+    }
+    Ok(dir)
 }
 
 // ---------------------------------------------------------------------------
@@ -1521,8 +1589,10 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let mut root = PathBuf::from(".");
+    let mut root_arg: Option<PathBuf> = None;
     let mut port = 3000u16;
+    let mut branch: Option<String> = None;
+    let mut refresh_secs: u64 = 0;
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -1533,15 +1603,63 @@ fn main() {
                     }
                 }
             }
-            other => root = PathBuf::from(other),
+            "--branch" | "-b" => {
+                if let Some(v) = it.next() {
+                    branch = Some(v.clone());
+                }
+            }
+            "--refresh" => {
+                if let Some(v) = it.next() {
+                    if let Ok(s) = v.parse() {
+                        refresh_secs = s;
+                    }
+                }
+            }
+            other => root_arg = Some(PathBuf::from(other)),
         }
     }
+    // V7.1: zonder pad-argument is de repos-map de standaard wiki-root.
+    let root_arg = root_arg.unwrap_or_else(|| {
+        std::env::current_dir()
+            .map(|cwd| cwd.join("repos"))
+            .unwrap_or_else(|_| PathBuf::from("."))
+    });
+    // V7: git-URL i.p.v. lokale map: kloont naar een cache-map en serveert die.
+    let repo_url = root_arg.to_string_lossy().into_owned();
+    let from_git_url = is_git_url(&repo_url);
+    let root = if from_git_url {
+        match prepare_repo(&repo_url, branch.as_deref()) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("Fout: kan git-repo niet uitlezen: {}", e);
+                std::process::exit(1);
+            }
+        }
+    } else {
+        root_arg
+    };
     let root = fs::canonicalize(&root).unwrap_or(root);
     if !root.is_dir() {
-        eprintln!("Fout: '{}' is geen map. Gebruik: markdown-wiki <map> [--port 3000]", root.display());
+        eprintln!("Fout: '{}' is geen map. Gebruik: markdown-wiki <map-of-git-url> [--port 3000] [--branch b] [--refresh <sec>]", root.display());
         std::process::exit(1);
     }
-    let wiki = Arc::new(Wiki { root });
+    // V7: repos-map naast de opstart-directory aanmaken (hier komen gekloonde repo's).
+    if let Ok(cwd) = std::env::current_dir() {
+        let _ = fs::create_dir_all(cwd.join("repos"));
+    }
+    let wiki = Arc::new(Wiki { root: root.clone() });
+    // V7: optioneel periodiek bijwerken (git pull, alleen zinvol bij een git-checkout).
+    if refresh_secs > 0 {
+        let pull_dir = root.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(refresh_secs));
+            let _ = Command::new("git")
+                .arg("-C")
+                .arg(&pull_dir)
+                .args(["pull", "--ff-only"])
+                .output();
+        });
+    }
 
     let addr = format!("127.0.0.1:{}", port);
     let listener = match TcpListener::bind(&addr) {
@@ -1562,7 +1680,13 @@ fn main() {
     } else {
         "mermaid: uit (assets/mermaid.min.js niet gevonden)"
     };
-    println!("Markdown Wiki v0.4");
+    println!("Markdown Wiki v0.5");
+    if from_git_url {
+        println!("  bron   : git-repo {}", repo_url);
+        if branch.is_some() {
+            println!("  branch : {}", branch.as_deref().unwrap_or(""));
+        }
+    }
     println!("  map    : {}", wiki.root.display());
     println!("  {}  url    : http://localhost:{}", git, port);
     println!("  {}", mermaid);
