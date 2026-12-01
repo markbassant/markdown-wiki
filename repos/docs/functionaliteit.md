@@ -19,9 +19,13 @@
 
 Zoekveld boven de boom in de zijkbalk. Zoekt hoofdletterongevoelig in paginatitels, bestandspaden en de volledige tekst; treffers worden gehighlight in het fragment.
 
-## Bewerken (V3, V5)
+## Bewerken (V3, V5, V9, V10)
 
-- **✏️ Bewerken** opent de ruwe markdown in een tekstveld; opslaan schrijft direct naar het bestand
+- **✏️ Bewerken** opent de EasyMDE-editor (MIT, CodeMirror-gebaseerd): toolbar met opmaakknoppen, markdown-syntax-highlighting, preview en side-by-side
+- **📝 Toast UI** opent dezelfde pagina in de Toast UI Editor (MIT, lokaal in `assets/`): markdown-modus met side-by-side preview, Nederlandse interface (meegeleverde i18n) en apart donker thema-bestand
+- Via de link in de editorbalk wissel je tussen EasyMDE en Toast UI; opslaan verloopt via dezelfde route
+- De editors volgen het donker/licht thema van de wiki; ontbreken de assets, dan volgt de platte textarea als fallback
+- Opslaan schrijft direct naar het bestand
 - Klik op een rode (nog niet bestaande) wiki-link opent de editor om die pagina aan te maken
 - **➕ Nieuw** voor een nieuwe pagina of map (namen worden geslugified)
 - Paden worden gevalideerd: `..` en absolute paden worden geweigerd
@@ -38,6 +42,14 @@ Code-blokken met taal `mermaid` worden in de browser gerenderd met lokaal meegel
 - Niet-herkende XML volgt een nette code-weergave
 - Ruwe XML via `/raw/<pad>.xml` (padgevalideerd)
 - Eenvoudigere views kun je ook als mermaid-flowchart schrijven (zie [archimate](/page/docs/referentie/archimate.md))
+
+## Office-bestanden (V8)
+
+- `.docx`-bestanden in de wikimap verschijnen als 📘 in de zijkbalk en maplijsten; openen rendert het document in de browser met de lokale `docx-preview.min.js` (+ `jszip.min.js`)
+- `.xlsx`-bestanden idem als 📊, gerenderd met de lokale `xlsx.full.min.js` (SheetJS); alle tabbladen worden onder elkaar getoond als tabellen
+- De binaire bestanden worden geleverd via `/raw/<pad>` (padgevalideerd, juist mimetype)
+- Zoeken doorzoekt geen Office-bestanden (alleen markdown-pagina's)
+- Alles blijft lokaal: geen CDN, geen upload
 
 ## Git (V3, V7, V7.1)
 

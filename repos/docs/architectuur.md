@@ -23,6 +23,8 @@ Lokale bestanden in `assets/` worden geserveerd op `/assets/<bestand>` (JS, CSS,
 
 - `mermaid.min.js` (mermaid 11, MIT) voor mermaid-diagrammen
 - `archimate-renderer.min.js` (MIT) voor ArchiMate-exchange-XML
+- `docx-preview.min.js` + `jszip.min.js` (Apache-2.0/MIT) voor Word-documenten
+- `xlsx.full.min.js` (SheetJS, Apache-2.0) voor spreadsheets
 
 Diagramrendering gebeurt **in de browser**; de server levert alleen de rauwe inhoud en de JS-bibliotheken. Geen CDN, geen externe diensten.
 
@@ -35,7 +37,7 @@ Diagramrendering gebeurt **in de browser**; de server levert alleen de rauwe inh
 | `/dir/<pad>` | map openen (sectiepagina of navigatiegroep) |
 | `/search?q=<term>` | zoeken in titels, paden en volledige tekst |
 | `/edit/<pad>` | editor openen |
-| `/raw/<pad>.xml` | ruwe XML van een ArchiMate-bestand |
+| `/raw/<pad>` | ruwe bestanden (.xml, .docx, .xlsx) voor weergave in de browser |
 | `/assets/<bestand>` | lokale statische assets |
 | `POST /save`, `POST /mkdir` | pagina opslaan, pagina/map aanmaken |
 

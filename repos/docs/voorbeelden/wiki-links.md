@@ -14,7 +14,7 @@ Wiki-links koppelen pagina's op bestandsnaam, zonder extensie. De ruwe vormen (v
 
 `[[voorbeelden/markdown]]` wordt: [[voorbeelden/markdown]]
 
-Met map én label: `[[gidsen/structuur|Structuur uit de demo]]` wordt: [[gidsen/structuur|Structuur uit de demo]]
+Met map én label: `[[voorbeelden/mermaid|het diagramvoorbeeld]]` wordt: [[voorbeelden/mermaid|het diagramvoorbeeld]]
 
 ## Ontbrekende pagina
 

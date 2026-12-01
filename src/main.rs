@@ -25,6 +25,10 @@ struct Page {
     body: String,
     /// V6: true voor .xml-bestanden (ArchiMate-exchange-XML), geen markdown-pagina.
     is_xml: bool,
+    /// V8: true voor .docx-bestanden, gerenderd in de browser met docx-preview.
+    is_docx: bool,
+    /// V8: true voor .xlsx-bestanden, gerenderd in de browser met SheetJS.
+    is_xlsx: bool,
 }
 
 /// Boom voor de zijkbalt: mappen -> kinderen (mappen en pagina's).
@@ -132,8 +136,32 @@ impl Wiki {
                         title: slug,
                         body: raw,
                         is_xml: true,
+                        is_docx: false,
+                        is_xlsx: false,
                     });
                 }
+            } else if is_docx(&name) {
+                let slug = stem(&name);
+                out.push(Page {
+                    rel_path: rel_child,
+                    slug: slug.clone(),
+                    title: slug,
+                    body: String::new(),
+                    is_xml: false,
+                    is_docx: true,
+                    is_xlsx: false,
+                });
+            } else if is_xlsx(&name) {
+                let slug = stem(&name);
+                out.push(Page {
+                    rel_path: rel_child,
+                    slug: slug.clone(),
+                    title: slug,
+                    body: String::new(),
+                    is_xml: false,
+                    is_docx: false,
+                    is_xlsx: true,
+                });
             } else if is_markdown(&name) {
                 if let Ok(raw) = fs::read_to_string(&path) {
                     let (fm, body) = split_frontmatter(&raw);
@@ -143,7 +171,15 @@ impl Wiki {
                         .and_then(fm_title)
                         .or_else(|| first_heading(body))
                         .unwrap_or_else(|| slug.clone());
-                    out.push(Page { rel_path: rel_child, slug, title, body: body.to_string(), is_xml: false });
+                    out.push(Page {
+                        rel_path: rel_child,
+                        slug,
+                        title,
+                        body: body.to_string(),
+                        is_xml: false,
+                        is_docx: false,
+                        is_xlsx: false,
+                    });
                 }
             }
         }
@@ -207,6 +243,29 @@ fn is_markdown(name: &str) -> bool {
 /// V6: .xml-bestanden worden als mogelijke ArchiMate-modellen meegelezen.
 fn is_xml(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".xml")
+}
+
+/// V8: .docx-bestanden worden als document-pagina's meegelezen (viewer in de browser).
+fn is_docx(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".docx")
+}
+
+/// V8: .xlsx-bestanden worden als spreadsheet-pagina's meegelezen (viewer in de browser).
+fn is_xlsx(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".xlsx")
+}
+
+/// V8: icoon per paginatype in boom, maplijsten en startscherm.
+fn page_icon(p: &Page) -> &'static str {
+    if p.is_xml {
+        "🗺"
+    } else if p.is_docx {
+        "📘"
+    } else if p.is_xlsx {
+        "📊"
+    } else {
+        "📄"
+    }
 }
 
 /// V6: ruwe snuif-check of XML als ArchiMate-exchange-model herkend kan worden.
@@ -691,6 +750,11 @@ mark{background:#fde68a;color:inherit;border-radius:2px}
 .btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
 .btn-primary:hover{background:var(--accent);filter:brightness(1.1)}
 .editform .hint{color:var(--muted);font-size:13px}
+.EasyMDEContainer .CodeMirror{border-radius:8px;border:1px solid var(--border);height:auto;min-height:60vh;font-family:ui-monospace,SFMono-Regular,monospace}
+.EasyMDEContainer .CodeMirror-scroll{min-height:60vh}
+.editor-toolbar{border:1px solid var(--border);border-radius:8px 8px 0 0;background:var(--bg2)}
+.editor-preview{background:var(--bg2)}
+@media(prefers-color-scheme:dark){.EasyMDEContainer .CodeMirror{background:var(--code);color:var(--fg)}.editor-preview{color:var(--fg)}.editor-toolbar button.active,.editor-toolbar button:hover{background:var(--accent2);color:var(--fg)}}
 .newform fieldset{border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin:14px 0}
 .newform legend{font-weight:600;font-size:14px;padding:0 6px}
 .newform input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:inherit;font:inherit;margin:8px 0}
@@ -786,7 +850,7 @@ fn tree_html(node: &DirNode, current: &str) -> String {
     });
     for p in pages {
         let active = if p.rel_path == current { " class=\"active\"" } else { "" };
-        let icon = if p.is_xml { "🗺 " } else { "" };
+        let icon = if page_icon(p) == "📄" { String::new() } else { format!("{} ", page_icon(p)) };
         h.push_str(&format!(
             "<li><a href=\"/page/{}\"{}>{}{}</a></li>",
             url_encode(&p.rel_path),
@@ -846,7 +910,8 @@ fn git_badge_html(root: &Path) -> String {
 
 fn edit_link_html(rel: &str) -> String {
     format!(
-        "<a class=\"editlink\" href=\"/edit/{}\">✏️ Bewerken</a>",
+        "<a class=\"editlink\" href=\"/edit/{}\">✏️ Bewerken</a> <a class=\"editlink\" href=\"/edit/{}?editor=tui\" title=\"Bewerken met de Toast UI Editor\">📝 Toast UI</a>",
+        url_encode(rel),
         url_encode(rel)
     )
 }
@@ -995,6 +1060,74 @@ box.innerHTML='<p style=\"color:#c33\">ArchiMate-renderen mislukt: '+String(err)
     )
 }
 
+/// V8: .docx/.xlsx-bestanden in de wikimap als viewer-pagina.
+/// De server levert het bestand via /raw/; de browser rendert met lokale
+/// assets (docx-preview + jszip, SheetJS; MIT/Apache-2.0, geen CDN).
+fn render_office_page(wiki: &Wiki, tree: &DirNode, page: &Page, git_badge: &str) -> String {
+    let rel_dir = dir_of(&page.rel_path);
+    let raw_url = format!("/raw/{}", url_encode(&page.rel_path));
+    let (icon, soort) = if page.is_docx {
+        ("📘", "Word-document")
+    } else {
+        ("📊", "Spreadsheet")
+    };
+    let content = format!(
+        "<div id=\"content\"><h1>{} {}</h1>\
+<p>{} <code>{}</code>. De inhoud wordt in de browser gerenderd.</p>\
+<div id=\"office-view\" data-src=\"{}\" data-kind=\"{}\">\
+<p style=\"color:#c33\">Weergave mislukt: JavaScript staat uit, of de benodigde assets ontbreken.</p>\
+</div></div>",
+        icon,
+        esc_html(&page.title),
+        soort,
+        esc_html(&page.rel_path),
+        raw_url,
+        if page.is_docx { "docx" } else { "xlsx" }
+    );
+    // De viewerscripts: jszip + docx-preview voor .docx, SheetJS voor .xlsx.
+    let scripts = if page.is_docx {
+        "<script src=\"/assets/jszip.min.js\"></script>\
+<script src=\"/assets/docx-preview.min.js\"></script>\
+<script>(function(){\
+var box=document.getElementById('office-view');\
+box.textContent='Document laden…';\
+fetch(box.dataset.src).then(function(r){return r.arrayBuffer();}).then(function(buf){\
+return window.docx.renderAsync(buf,box,null,{inWrapper:true});\
+}).catch(function(err){\
+box.innerHTML='<p style=\"color:#c33\">Docx-weergave mislukt: '+String(err)+'</p>';\
+});\
+})();</script>"
+    } else {
+        "<script src=\"/assets/xlsx.full.min.js\"></script>\
+<script>(function(){\
+var box=document.getElementById('office-view');\
+box.textContent='Spreadsheet laden…';\
+fetch(box.dataset.src).then(function(r){return r.arrayBuffer();}).then(function(buf){\
+var wb=XLSX.read(buf,{type:'array'});\
+box.textContent='';\
+wb.SheetNames.forEach(function(name,i){\
+var h=document.createElement('h2');h.textContent=name;box.appendChild(h);\
+var d=document.createElement('div');d.className='sheet-wrap';\
+d.style.cssText='overflow-x:auto;border:1px solid var(--border,#ccc);border-radius:8px;padding:8px;margin:8px 0';\
+d.innerHTML=XLSX.utils.sheet_to_html(wb.Sheets[name],{header:''});\
+box.appendChild(d);\
+});\
+}).catch(function(err){\
+box.innerHTML='<p style=\"color:#c33\">Xlsx-weergave mislukt: '+String(err)+'</p>';\
+});\
+})();</script>"
+    };
+    page_shell(
+        &wiki.root.display().to_string(),
+        git_badge,
+        breadcrumbs(Some(&page.rel_path)),
+        &new_link_html(rel_dir),
+        tree,
+        &page.rel_path,
+        format!("{}{}", content, scripts),
+    )
+}
+
 fn render_dir(wiki: &Wiki, pages: &[Page], tree: &DirNode, dir_rel: &str, git_badge: &str) -> Option<String> {
     let wanted = if dir_rel.is_empty() {
         "index.md".to_string()
@@ -1037,7 +1170,7 @@ fn render_dir(wiki: &Wiki, pages: &[Page], tree: &DirNode, dir_rel: &str, git_ba
     let mut pgs: Vec<&Page> = node.pages.iter().collect();
     pgs.sort_by_key(|p| p.title.to_lowercase());
     for p in pgs {
-        let icon = if p.is_xml { "🗺" } else { "📄" };
+        let icon = page_icon(p);
         list.push_str(&format!(
             "<a href=\"/page/{}\">{} {}</a>",
             url_encode(&p.rel_path),
@@ -1068,7 +1201,7 @@ fn render_dir(wiki: &Wiki, pages: &[Page], tree: &DirNode, dir_rel: &str, git_ba
 fn render_start(wiki: &Wiki, pages: &[Page], tree: &DirNode, git_badge: &str) -> String {
     let mut list = String::new();
     for p in pages.iter().take(200) {
-        let icon = if p.is_xml { "🗺" } else { "📄" };
+        let icon = page_icon(p);
         list.push_str(&format!(
             "<a href=\"/page/{}\">{} {} <small>{}</small></a>",
             url_encode(&p.rel_path),
@@ -1087,7 +1220,12 @@ fn render_start(wiki: &Wiki, pages: &[Page], tree: &DirNode, git_badge: &str) ->
 }
 
 fn render_search(wiki: &Wiki, tree: &DirNode, q: &str, git_badge: &str) -> String {
-    let pages: Vec<Page> = wiki.scan().0.into_iter().filter(|p| !p.is_xml).collect();
+    let pages: Vec<Page> = wiki
+        .scan()
+        .0
+        .into_iter()
+        .filter(|p| !(p.is_xml || p.is_docx || p.is_xlsx))
+        .collect();
     let hits = search(&pages, q);
     let results = if q.trim().is_empty() {
         "<p>Typ een zoekterm in het zoekveld.</p>".to_string()
@@ -1114,7 +1252,15 @@ fn render_search(wiki: &Wiki, tree: &DirNode, q: &str, git_badge: &str) -> Strin
 }
 
 /// Editor-formulier (bestaande pagina of nieuwe pagina).
-fn render_edit(wiki: &Wiki, tree: &DirNode, rel: &str, raw: &str, is_new: bool, git_badge: &str) -> String {
+fn render_edit(
+    wiki: &Wiki,
+    tree: &DirNode,
+    rel: &str,
+    raw: &str,
+    is_new: bool,
+    git_badge: &str,
+    tui: bool,
+) -> String {
     let heading = if is_new { "Nieuwe pagina" } else { "Bewerken" };
     // Annuleren: bestaande pagina -> die pagina; nieuwe pagina -> de map (de pagina bestaat immers nog niet).
     let cancel_url = if is_new {
@@ -1127,24 +1273,101 @@ fn render_edit(wiki: &Wiki, tree: &DirNode, rel: &str, raw: &str, is_new: bool, 
     } else {
         format!("/page/{}", url_encode(rel))
     };
+    // V10: wissellink tussen EasyMDE en Toast UI. Voor een nieuwe pagina loopt dit via /new,
+    // want onder /edit/ bestaat de pagina nog niet.
+    let switch_link = if tui {
+        if is_new {
+            format!(
+                "<a class=\"editlink\" href=\"/new?name={}&dir={}\">✏️ EasyMDE gebruiken</a>",
+                query_encode(&new_page_name(rel)),
+                query_encode(dir_of(rel))
+            )
+        } else {
+            format!("<a class=\"editlink\" href=\"/edit/{}\">✏️ EasyMDE gebruiken</a>", url_encode(rel))
+        }
+    } else if is_new {
+        format!(
+            "<a class=\"editlink\" href=\"/new?name={}&dir={}&editor=tui\">📝 Toast UI gebruiken</a>",
+            query_encode(&new_page_name(rel)),
+            query_encode(dir_of(rel))
+        )
+    } else {
+        format!(
+            "<a class=\"editlink\" href=\"/edit/{}?editor=tui\">📝 Toast UI gebruiken</a>",
+            url_encode(rel)
+        )
+    };
+    let (assets_html, init_js) = if tui {
+        (
+            r#"<link rel="stylesheet" href="/assets/toastui-editor.min.css">\
+<link rel="stylesheet" href="/assets/toastui-editor-dark.min.css" media="(prefers-color-scheme:dark)">\
+<script src="/assets/toastui-editor.min.js?v=10.1"></script>\
+<script src="/assets/toastui-i18n-nl-nl.min.js"></script>"#,
+            r#"(function(){
+var ta=document.getElementById('editor');
+if(ta&&window.toastui&&window.toastui.Editor){
+ta.style.display='none';
+var holder=document.createElement('div');
+ta.parentNode.insertBefore(holder,ta);
+var opts={el:holder,height:'70vh',initialEditType:'markdown',previewStyle:'vertical',initialValue:ta.value,usageStatistics:false,language:'nl-NL'};
+var ed=new window.toastui.Editor(opts);
+ta.closest('form').addEventListener('submit',function(){ta.value=ed.getMarkdown();});
+}
+})();"#
+        )
+    } else {
+        (
+            r#"<link rel="stylesheet" href="/assets/fontawesome.min.css">\
+<link rel="stylesheet" href="/assets/easymde.min.css">\
+<script src="/assets/easymde.min.js"></script>"#,
+            r#"(function(){
+var ta=document.getElementById('editor');
+if(ta&&window.EasyMDE){
+var mde=new EasyMDE({element:ta,spellChecker:false,status:false,
+toolbar:['bold','italic','heading','|','unordered-list','ordered-list','checklist','|','link','image','quote','code','table','|','preview','side-by-side','|','guide']});
+ta.closest('form').addEventListener('submit',function(){ta.value=mde.value();});
+}
+})();"#
+        )
+    };
     let content = format!(
         "<div id=\"content\"><h1>{} <small style=\"font-size:14px;color:var(--muted)\">{}</small></h1>\
 <form class=\"editform\" method=\"post\" action=\"/save\">\
 <input type=\"hidden\" name=\"rel\" value=\"{}\">\
-<textarea name=\"content\" spellcheck=\"false\">{}</textarea>\
+<textarea id=\"editor\" name=\"content\" spellcheck=\"false\">{}</textarea>\
 <div class=\"bar\">\
 <button class=\"btn btn-primary\" type=\"submit\">💾 Opslaan</button>\
 <a class=\"btn\" href=\"{}\">Annuleren</a>\
+{} \
 <span class=\"hint\">{} Je bewerkt rechtstreeks het bestand op schijf.</span>\
-</div></form></div>",
+</div></form>\
+<style>#main{{max-width:none;padding:24px 32px}}\
+.EasyMDEContainer{{max-width:100%}}\
+.EasyMDEContainer .CodeMirror{{width:100%}}\
+.editor-preview-side{{max-height:70vh;overflow-y:auto}}\
+.toastui-editor-defaultUI{{border:1px solid var(--border);border-radius:8px}}</style>\
+{}\
+<script>{}</script></div>",
         heading,
         esc_html(rel),
         esc_html(rel),
         esc_html(raw),
         cancel_url,
-        if is_new { "Nieuw bestand wordt aangemaakt in de wiki-map." } else { "" }
+        switch_link,
+        if is_new { "Nieuw bestand wordt aangemaakt in de wiki-map." } else { "" },
+        assets_html,
+        init_js
     );
     page_shell(&wiki.root.display().to_string(), git_badge, breadcrumbs(Some(rel)), "", tree, "", content)
+}
+
+/// V10: bestandsnaam zonder .md-extensie, voor de wissel-editor-link bij een nieuwe pagina.
+fn new_page_name(rel: &str) -> String {
+    let fname = std::path::Path::new(rel)
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    fname.strip_suffix(".md").map(|s| s.to_string()).unwrap_or(fname)
 }
 
 // ---------------------------------------------------------------------------
@@ -1168,8 +1391,9 @@ fn safe_rel(rel: &str) -> Option<String> {
     Some(rel)
 }
 
-/// V6: pad-validatie voor .xml-bestanden (zelfde regels als safe_rel, andere extensie).
-fn safe_xml_rel(rel: &str) -> Option<String> {
+/// V6/V8: pad-validatie voor rauw te serveren bestanden (.xml, .docx, .xlsx;
+/// dezelfde regels als safe_rel, andere extensies). Geeft het pad + mimetype terug.
+fn safe_raw_rel(rel: &str) -> Option<(String, &'static str)> {
     let rel = rel.trim().replace('\\', "/");
     if rel.is_empty() || rel.starts_with('/') {
         return None;
@@ -1179,10 +1403,22 @@ fn safe_xml_rel(rel: &str) -> Option<String> {
             return None;
         }
     }
+    if is_docx(&rel) {
+        return Some((
+            rel,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ));
+    }
+    if is_xlsx(&rel) {
+        return Some((
+            rel,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ));
+    }
     if !is_xml(&rel) {
         return None;
     }
-    Some(rel)
+    Some((rel, "application/xml; charset=utf-8"))
 }
 
 /// Maakt een bestandsnaam veilig: spaties en bijzondere tekens worden streepjes.
@@ -1268,6 +1504,12 @@ fn parse_form(body: &str) -> Vec<(String, String)> {
 
 fn form_param<'a>(form: &'a [(String, String)], key: &str) -> Option<&'a str> {
     form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+/// V10: true als de querystring `editor=tui` bevat (Toast UI Editor i.p.v. EasyMDE).
+fn editor_param(query: &str) -> bool {
+    let form = parse_form(query);
+    matches!(form_param(&form, "editor"), Some("tui"))
 }
 
 // ---------------------------------------------------------------------------
@@ -1388,6 +1630,7 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                 Some("xml") => Some("application/xml; charset=utf-8"),
                 Some("svg") => Some("image/svg+xml"),
                 Some("png") => Some("image/png"),
+                Some("woff2") => Some("font/woff2"),
                 Some("json") => Some("application/json; charset=utf-8"),
                 _ => None,
             };
@@ -1446,6 +1689,13 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                     "text/html; charset=utf-8",
                     render_archimate_page(wiki, &tree, pg, &badge).as_bytes(),
                 ),
+                // V8: .docx/.xlsx als viewer-pagina (rendering in de browser).
+                Some(pg) if pg.is_docx || pg.is_xlsx => respond(
+                    stream,
+                    "200 OK",
+                    "text/html; charset=utf-8",
+                    render_office_page(wiki, &tree, pg, &badge).as_bytes(),
+                ),
                 Some(pg) => respond(
                     stream,
                     "200 OK",
@@ -1476,19 +1726,19 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                 ),
             }
         }
-        // V6: ruwe .xml uit de wikimap, voor ArchiMate-rendering in de browser.
+        // V6/V8: ruwe bestanden uit de wikimap (.xml, .docx, .xlsx), voor rendering in de browser.
         ("GET", p) if p.starts_with("/raw/") => {
             let rel = url_decode(p.strip_prefix("/raw/").unwrap_or(""));
-            match safe_xml_rel(&rel) {
-                Some(safe) => match fs::read(wiki.root.join(&safe)) {
+            match safe_raw_rel(&rel) {
+                Some((safe, ctype)) => match fs::read(wiki.root.join(&safe)) {
                     Ok(body) => {
-                        respond_asset(stream, "200 OK", "application/xml; charset=utf-8", &body);
+                        respond_asset(stream, "200 OK", ctype, &body);
                     }
                     Err(_) => respond(
                         stream,
                         "404 Not Found",
                         "text/plain; charset=utf-8",
-                        b"XML-bestand bestaat niet.",
+                        b"Bestand bestaat niet.",
                     ),
                 },
                 None => respond(
@@ -1508,7 +1758,8 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                         stream,
                         "200 OK",
                         "text/html; charset=utf-8",
-                        render_edit(wiki, &tree, &rel, &raw, false, &badge).as_bytes(),
+                        render_edit(wiki, &tree, &rel, &raw, false, &badge, editor_param(&query_str))
+                            .as_bytes(),
                     ),
                     Err(_) => respond(stream, "500 Internal Server Error", "text/plain; charset=utf-8", b"Kan bestand niet lezen"),
                 },
@@ -1537,7 +1788,8 @@ fn handle(stream: &mut TcpStream, wiki: &Arc<Wiki>) {
                         stream,
                         "200 OK",
                         "text/html; charset=utf-8",
-                        render_edit(wiki, &tree, &rel, &raw, true, &badge).as_bytes(),
+                        render_edit(wiki, &tree, &rel, &raw, true, &badge, editor_param(&query_str))
+                            .as_bytes(),
                     );
                 }
                 None => respond(stream, "400 Bad Request", "text/html; charset=utf-8", b"<!doctype html><meta charset=\"utf-8\"><body><h1>Ongeldige naam</h1><a href=\"/\">Terug</a>"),

@@ -37,13 +37,18 @@ In plaats van een map kun je ook een git-URL opgeven:
 - De repo wordt shallow gekloond naar `repos/<naam-uit-url>` naast de opstartmap (deze map wordt bij de start aangemaakt)
 - Bestaat de kloof al, dan wordt bij de start `git pull --ff-only` gedaan; faalt dat, dan wordt de bestaande kloof gewoon geserveerd
 - Opties: `--branch <naam>` en `--refresh <sec>` (periodiek pullen terwijl de server draait)
-- Standaard staat `repos/demo` klaar: een git-repo met de demo-wiki-inhoud en één commit, te serveren met `./target/release/markdown-wiki repos/demo`
 
-## Demo
+## Documentatie en voorbeelden
+
+De map `repos/docs` beschrijft het product en bevat levende voorbeelden (mermaid, wiki-links, markdown, ArchiMate, exchange-XML):
 
 ```bash
-./target/release/markdown-wiki ./repos/demo --port 3000
+./target/release/markdown-wiki ./repos/docs --port 3000
 ```
+
+## Office-bestanden (V8)
+
+`.docx`- en `.xlsx`-bestanden in de wikimap worden gescand en verschijnen als 📘 resp. 📊 in de zijkbalk. Openen rendert de inhoud in de browser met lokaal meegeleverde, open-sourcebibliotheken (docx-preview + JSZip voor Word, SheetJS voor Excel; MIT/Apache-2.0, geen CDN). De binaire bestanden worden padgevalideerd geleverd via `/raw/<pad>`. Voorbeelden staan in `repos/docs/voorbeelden/`.
 
 ## Conventies
 
@@ -62,7 +67,8 @@ Zoekveld boven de boom in de zijkbalk. Zoekt hoofdletterongevoelig in paginatite
 
 ## Bewerken (V3)
 
-- **✏️ Bewerken** linksboven op elke pagina opent de ruwe markdown in een tekstveld
+- **✏️ Bewerken** linksboven op elke pagina opent de EasyMDE-editor (toolbar, markdown-highlighting, preview, side-by-side; MIT, lokaal in `assets/`; zonder de assets volgt een platte textarea)
+- **📝 Toast UI** opent dezelfde pagina in de Toast UI Editor (markdown-modus, side-by-side preview, Nederlandse interface; MIT, lokaal in `assets/`); via de editorbalk wissel je tussen beide editors
 - **Opslaan** schrijft direct naar het bestand en keert terug naar de gerenderde pagina
 - Een klik op een rode (nog niet bestaande) wiki-link opent de editor om die pagina aan te maken
 - Paden worden gevalideerd: `..` en absolute paden worden geweigerd
@@ -92,11 +98,11 @@ graph TD
 
 ## Statische assets (V6)
 
-De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML, SVG, PNG, JSON), met padvalidatie. Gebruikt voor `mermaid.min.js` en `archimate-renderer.min.js`.
+De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML, SVG, PNG, JSON), met padvalidatie. Gebruikt voor `mermaid.min.js`, `archimate-renderer.min.js` en de Office-viewers (`docx-preview.min.js`, `jszip.min.js`, `xlsx.full.min.js`).
 
 ## ArchiMate-exchange-XML (V6)
 
-`.xml`-bestanden in de wikimap worden gescand en verschijnen als 🗺-item in de zijkbalk en maplijsten. Is de XML een ArchiMate-model (Open Group Model Exchange-formaat of Archi-export), dan rendert de pagina alle views als SVG in de browser met `assets/archimate-renderer.min.js` (MIT, lokaal, geen CDN). Herkent de server de XML niet als ArchiMate, dan wordt de ruwe inhoud als codeblok getoond. De ruwe XML wordt geleverd via `/raw/<pad>.xml` (padgevalideerd). Eenvoudigere ArchiMate-views kun je ook als mermaid-flowchart schrijven (zie `repos/demo/referentie/archimate.md`).
+`.xml`-bestanden in de wikimap worden gescand en verschijnen als 🗺-item in de zijkbalk en maplijsten. Is de XML een ArchiMate-model (Open Group Model Exchange-formaat of Archi-export), dan rendert de pagina alle views als SVG in de browser met `assets/archimate-renderer.min.js` (MIT, lokaal, geen CDN). Herkent de server de XML niet als ArchiMate, dan wordt de ruwe inhoud als codeblok getoond. De ruwe XML wordt geleverd via `/raw/<pad>.xml` (padgevalideerd). Eenvoudigere ArchiMate-views kun je ook als mermaid-flowchart schrijven (zie `repos/docs/referentie/archimate.md`).
 
 ## Status
 
@@ -106,6 +112,9 @@ De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML,
 - **V4** ✅: mermaid-diagrammen, lokaal geleverd met fallback
 - **V5** ✅: knop voor nieuwe pagina/map (formulier, pad-validatie, lege mappen tonen netjes)
 - **V6** ✅: generieke asset-route en ArchiMate-rendering via exchange-XML (PoC)
-- **V7** ✅: git-repo als bron (URL kloont naar `repos/`, `--branch`, `--refresh`, demo-repo standaard aanwezig)
+- **V7** ✅: git-repo als bron (URL kloont naar `repos/`, `--branch`, `--refresh`, kloonbare repo-URL's als bron)
 - **V7.1** ✅: zonder argument is `repos/` de standaard wiki-root
+- **V8** ✅: `.docx`/`.xlsx` als viewer-pagina in de browser (docx-preview, SheetJS, lokaal)
+- **V9** ✅: EasyMDE-editor met toolbar, highlighting en preview (lokaal, fallback op textarea)
+- **V10** ✅: tweede editor naar keuze: Toast UI Editor (MIT, lokaal, Nederlandse interface, donker thema) naast EasyMDE, wisselbaar via de editorbalk
 - **Idee voor later**: export als statische site
