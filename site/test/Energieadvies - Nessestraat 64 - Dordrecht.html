@@ -1,0 +1,620 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Markdown Wiki</title><style>
+:root{--bg:#f8fafc;--bg2:#fff;--fg:#111827;--muted:#6b7280;--border:#e5e7eb;--accent:#2563eb;--accent2:#eff6ff;--code:#f1f5f9;--missing:#dc2626;--ok:#059669}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--bg2:#1e293b;--fg:#e2e8f0;--muted:#94a3b8;--border:#334155;--accent:#60a5fa;--accent2:#1e3a5f;--code:#273549;--missing:#f87171;--ok:#34d399}}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font:16px/1.7 -apple-system,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+button{font:inherit;cursor:pointer}
+#layout{display:flex;min-height:100vh}
+#sidebar{width:280px;min-width:280px;background:var(--bg2);border-right:1px solid var(--border);padding:16px;overflow-y:auto;max-height:100vh;position:sticky;top:0}
+#sidebar h1{font-size:17px;margin:0 0 4px}
+#sidebar .path{font-size:12px;color:var(--muted);margin-bottom:8px;word-break:break-all}
+.gitbadge{font-size:12px;color:var(--muted);margin-bottom:12px;font-family:ui-monospace,SFMono-Regular,monospace}
+#search{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:inherit;margin-bottom:12px;font:inherit;font-size:14px}
+#toggle{display:none;margin-bottom:12px;padding:6px 10px;border:1px solid var(--border);background:var(--bg);border-radius:6px;color:inherit}
+#tree ul{list-style:none;padding-left:0;margin:0}
+#tree ul ul{padding-left:14px}
+#tree li{margin:1px 0}
+#tree .dir>button{background:none;border:none;color:inherit;text-align:left;width:100%;padding:3px 4px;border-radius:6px;font-weight:600}
+#tree .dir>button:hover{background:var(--accent2)}
+#tree .dir>button::before{content:"▸ ";color:var(--muted);font-size:11px}
+#tree .dir.open>button::before{content:"▾ "}
+#tree .dir>ul{display:none}
+#tree .dir.open>ul{display:block}
+#tree a{display:block;padding:3px 4px;border-radius:6px;color:var(--fg)}
+#tree a:hover{background:var(--accent2);text-decoration:none}
+#tree a.active{background:var(--accent2);color:var(--accent);font-weight:600}
+#main{flex:1;padding:32px 48px;max-width:900px}
+#pagebar{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#crumbs{font-size:13px;color:var(--muted);margin-bottom:8px}
+#crumbs a{color:var(--muted)}
+#crumbs .sep{margin:0 6px}
+.editlink{font-size:13px;white-space:nowrap}
+#content h1:first-child{margin-top:0}
+#content table{border-collapse:collapse;margin:1em 0}
+#content th,#content td{border:1px solid var(--border);padding:6px 12px}
+#content th{background:var(--code)}
+#content code{background:var(--code);border-radius:4px;padding:1px 5px;font-size:0.9em}
+#content pre{background:var(--code);border-radius:8px;padding:14px;overflow-x:auto}
+#content pre code{background:none;padding:0}
+#content blockquote{margin:1em 0;padding:2px 16px;border-left:4px solid var(--accent);color:var(--muted)}
+#content img{max-width:100%}
+a.wikilink-missing{color:var(--missing);border-bottom:1px dashed var(--missing)}
+.backlinks{margin-top:48px;padding-top:16px;border-top:1px solid var(--border)}
+.backlinks h2{font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px}
+.backlinks ul{list-style:none;padding:0;margin:0}
+.backlinks li{margin:6px 0;font-size:14px}
+.backlinks .ctx{color:var(--muted);display:block;font-size:13px}
+.gitline{color:var(--muted);font-size:13px;margin-top:24px;font-family:ui-monospace,SFMono-Regular,monospace}
+.startscreen a{display:block;padding:8px 12px;border:1px solid var(--border);border-radius:8px;margin:8px 0;background:var(--bg2)}
+mark{background:#fde68a;color:inherit;border-radius:2px}
+@media(prefers-color-scheme:dark){mark{background:#92400e;color:#fef3c7}}
+.searchresult{border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin:10px 0;background:var(--bg2)}
+.searchresult .where{color:var(--muted);font-size:12px;word-break:break-all}
+.searchresult .snip{font-size:14px;color:var(--muted);margin-top:4px}
+.editform textarea{width:100%;min-height:60vh;font-family:ui-monospace,SFMono-Regular,monospace;font-size:14px;line-height:1.6;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:inherit;resize:vertical}
+.editform .bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.btn{padding:8px 16px;border-radius:8px;border:1px solid var(--border);background:var(--bg2);color:inherit;font-size:14px}
+.btn:hover{background:var(--accent2);text-decoration:none}
+.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn-primary:hover{background:var(--accent);filter:brightness(1.1)}
+.editform .hint{color:var(--muted);font-size:13px}
+.EasyMDEContainer .CodeMirror{border-radius:8px;border:1px solid var(--border);height:auto;min-height:60vh;font-family:ui-monospace,SFMono-Regular,monospace}
+.EasyMDEContainer .CodeMirror-scroll{min-height:60vh}
+.editor-toolbar{border:1px solid var(--border);border-radius:8px 8px 0 0;background:var(--bg2)}
+.editor-preview{background:var(--bg2)}
+@media(prefers-color-scheme:dark){.EasyMDEContainer .CodeMirror{background:var(--code);color:var(--fg)}.editor-preview{color:var(--fg)}.editor-toolbar button.active,.editor-toolbar button:hover{background:var(--accent2);color:var(--fg)}}
+.newform fieldset{border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin:14px 0}
+.newform legend{font-weight:600;font-size:14px;padding:0 6px}
+.newform input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:inherit;font:inherit;margin:8px 0}
+.savedflash{background:var(--ok);color:#fff;padding:10px 16px;border-radius:8px;margin-bottom:16px}
+pre.mermaid{background:var(--bg2);border:1px solid var(--border);text-align:center;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;color:var(--muted)}
+pre.mermaid svg{max-width:100%;height:auto}
+pre.mermaid[data-fallback]{text-align:left;background:var(--code)}
+@media(max-width:900px){#layout{flex-direction:column}#sidebar{position:static;width:auto;min-width:0;max-height:40vh}#toggle{display:inline-block}#main{padding:16px}}
+</style></head><body><div id="layout"><nav id="sidebar"><h1>Markdown Wiki</h1><div class="path">/Users/markbassant/markdown-wiki/repos</div><div class="gitbadge">⎇ main · bef7d95</div><a id="search" href="../zoek.html">🔍 Zoeken</a><button id="toggle">☰ Menu</button><div id="tree"><ul><li class="dir open"><div><a href="../docs/index.html">docs</a></div><ul><li class="dir open"><div><button>referentie/</button></div><ul><li><a href="../docs/referentie/archimate.html">ArchiMate-views met mermaid</a></li><li><a href="../docs/referentie/archimate-exchange.html">ArchiMate: exchange-XML renderen</a></li><li><a href="../docs/referentie/klant-model.xml.html">🗺 klant-model</a></li></ul></li><li class="dir open"><div><a href="../docs/voorbeelden/index.html">voorbeelden</a></div><ul><li><a href="../docs/voorbeelden/index.html">Voorbeelden</a></li><li><a href="../docs/voorbeelden/archimate.html">ArchiMate-voorbeeld</a></li><li><a href="../docs/voorbeelden/documentatie-model.xml.html">🗺 documentatie-model</a></li><li><a href="../docs/voorbeelden/markdown.html">Markdown-voorbeelden</a></li><li><a href="../docs/voorbeelden/mermaid.html">Mermaid-voorbeelden</a></li><li><a href="../docs/voorbeelden/voorbeeld.docx.html">📘 voorbeeld</a></li><li><a href="../docs/voorbeelden/voorbeeld.html">voorbeeld</a></li><li><a href="../docs/voorbeelden/voorbeeld.xlsx.html">📊 voorbeeld</a></li><li><a href="../docs/voorbeelden/wiki-links.html">Wiki-link-voorbeelden</a></li></ul></li><li><a href="../docs/index.html">Docs</a></li><li><a href="../docs/architectuur.html">Architectuur</a></li><li><a href="../docs/functionaliteit.html">Functionaliteit</a></li><li><a href="../docs/installatie.html">Installatie</a></li><li><a href="../docs/ontwikkeling.html">Ontwikkeling</a></li><li><a href="../docs/plan.html">Plan</a></li></ul></li><li class="dir open"><div><button>test/</button></div><ul><li><a href="func_req_file_hub.html">____1\. Functionele Requirements____</a></li><li><a href="Energieadvies - Nessestraat 64 - Dordrecht.html" class="active">Aan de eigenaar van</a></li><li><a href="Energieadvies - Nessestraat 64 - Dordrecht.pdf.html">📕 Energieadvies - Nessestraat 64 - Dordrecht</a></li><li><a href="func_req_file_hub.docx.html">📘 func_req_file_hub</a></li><li><a href="Identificeren.docx.html">📘 Identificeren</a></li><li><a href="Kwh.xlsx.html">📊 Kwh</a></li></ul></li></ul></div></nav><main id="main"><div id="pagebar"><div id="crumbs"><a href="../index.html">Wiki</a> <span class="sep">/</span> <a href="index.html">test</a> <span class="sep">/</span> Energieadvies - Nessestraat 64 - Dordrecht</div>  </div><div id="content"><h3>Aan de eigenaar van</h3>
+<h3>Nessestraat 64</h3>
+<h3>3312 NT Dordrecht</h3>
+<h3>10 mei 2026</h3>
+<h1>Jouw energielabel en ons isolatieadvies</h1>
+<h3>Energielabel van de woning</h3>
+<p>Het energielabel van de woning isDmet een EP2 (fossiel energieverbruik) van290 kWh/m² per jaar.</p>
+<p>Dit energielabel is 10 jaar geldig vanaf het moment dat de energieadviseur bij je op bezoek was.</p>
+<p>Sobolt-Enven registreert het energielabel in de landelijke database EP-Online.</p>
+<p>DeEP2geeftaanhoeveelenergiedewoninggemiddeldverbruiktvoorverwarming,koeling,</p>
+<p>ventilatie en warm water. Hoe lager de waarde, hoe energiezuiniger de woning. Je eigen gedrag</p>
+<p>heeft natuurlijk invloed op de hoeveelheid energie die je echt verbruikt. Maar hier houdt het</p>
+<p>energielabel geen rekening mee. Zo kun je woningen goed met elkaar vergelijken.</p>
+<h3>289,70kWh/m² per jaar</h3>
+<p>++++++++++</p>
+<h3>GFEDCBAAAAA</h3>
+<p>38033529025019016010575500</p>
+<h3>Ons isolatieadvies</h3>
+<p>De woning kan op verschillende manieren energie of warmte verliezen. Hoe beter de woning is</p>
+<p>geïsoleerd, hoe beter de woning de warmte binnenhoudt in de winter. In de zomer zorgt isolatie</p>
+<p>ervoor dat de warmte niet binnenkomt. Hieronder zie je wat je nog kunt isoleren.</p>
+<p>2</p>
+<h3>Inhoud van dit energieadvies</h3>
+<p>Je hebt je aangemeld voor Rabo Vooruit met je Huis. Daarom heeft T Mebele van Sobolt-Enven dit</p>
+<p>energieadvies voor je gemaakt. De kosten van dit advies en de registratie van het energielabel zijn</p>
+<p>voor Rabobank.</p>
+<p>In dit energieadvies lees je:</p>
+<p>lHoe de woning op dit moment is geïsoleerd.</p>
+<p>lWat je kan doen om de woning (beter) te isoleren.</p>
+<p>lHoe je begint met isoleren.</p>
+<p>lHoe je de woning verder kan verduurzamen met nieuwe installaties.</p>
+<p>lWelke hulp je kan krijgen als je gaat isoleren of verduurzamen. Van ons als energieadviseur;</p>
+<p>subsidies van de overheid; isolatiebudget van Rabobank.</p>
+<h3>Tip! Bewaar dit advies</h3>
+<p>Misschien besluit je om er nu niks mee te doen, maar het kan nog van pas komen. Bijvoorbeeld als</p>
+<p>je later de woning wilt isoleren of verder verduurzamen. Ga je verhuizen? Geef dit energieadvies</p>
+<p>gerust door aan de nieuwe bewoners. Dit advies gaat namelijk over de woning, niet over jou</p>
+<p>persoonlijk.</p>
+<p>3</p>
+<h1>De situatie op dit moment</h1>
+<h3>Isolatie van de woning</h3>
+<p>We hebben gekeken naar wat wel en niet geïsoleerd is in de woning. Mede op basis daarvan</p>
+<p>bepalen we het energielabel en geven we je advies om de woning energiezuiniger te maken. De</p>
+<p>isolatiewaarden zijn vastgesteld aan de hand van wat de adviseur in de woning heeft gezien, van</p>
+<p>bouwtekeningen op adres of van het bouwjaar.</p>
+<p>Hieronder zie je hoe de verschillende constructies van de woning geïsoleerd zijn. Voor het aantal</p>
+<p>vierkante meters tellen we alle onderdelen van hetzelfde type bij elkaar. Ook geven we waar</p>
+<p>mogelijk aan of er een spouw aanwezig is. We laten dit zien met zogenoemde Rc-waarden en</p>
+<p>U-waarden. Je ziet de waarde die we hebben vastgesteld en de waarde minimaal nodig zijn om</p>
+<p>subsidie te krijgen.</p>
+<p>lRc-waarde wordt gebruikt voor vloeren, daken en gevels. Hoe hoger deze waarde, hoe hoger</p>
+<p>de isolatiegraad. Rabobank vraagt om een maatregel als de Rc-waarde van een constructie</p>
+<p>lager is dan 2. We doen dit echter alleen als het technisch en financieel haalbaar is.</p>
+<p>lU-waarde wordt gebruikt voor ramen, deuren en panelen. Hoe lager deze waarde, hoe hoger</p>
+<p>de isolatiegraad. Deze waarde is inclusief het kozijn. Rabobank vraagt om een maatregel voor</p>
+<p>enkelendubbelglasramen.Wedoenditechteralleenalshettechnischenfinancieel</p>
+<p>haalbaar is. Ook houden we rekening met de wens van de bewoner.</p>
+<p>Dit energieadvies behoort bij energielabel863323807. In dit energielabel staan ook alle afmetingen</p>
+<p>van de bouwkundige constructies in het gebouw met de bijbehorende oriëntaties en begrenzingen.</p>
+<p>4</p>
+<h3>Gevels</h3>
+<p>Dit zijn de muren die grenzen aan de buitenlucht of onverwarmde ruimtes. In nieuwere woningen</p>
+<p>zijn gevels vaak goed geïsoleerd. Oudere woningen hebben mogelijk een ongeïsoleerde spouw. In</p>
+<p>sommige gevallen is geen spouw aanwezig. Om deze gevels te isoleren moet aan de binnen- of</p>
+<p>buitenkant isolatie geplaatst worden.</p>
+<p>NietSpouwMinimaalRenovatie</p>
+<p>geïsoleerdisolatiegasloosSubsidiegrensNieuwbouwstandaard</p>
+<p>Rc= 0,22Rc= 0,35Rc= 1,46Rc= 2,5Rc= 3,86Rc= 4,7Rc= 6,0</p>
+<p>GeenSpouw60mm80 tot 100mm260mm</p>
+<p>spouw</p>
+<p>BouwdeelIsolatieOppervlakRc-waardeBron</p>
+<p>Spouwmuur 1Nee74,6 m²0,35 m²K/WObservatie</p>
+<h3>Daken</h3>
+<p>Daken kunnen bestaan uit horizontale of hellende delen. De bovenkant van een dakkapel wordt ook</p>
+<p>gezien als een dak. Als de zolder is afgesloten, dan wordt de zolderverdiepingsvloer gezien als dak</p>
+<p>(en dus niet het dak zelf).</p>
+<p>MinimaalRenovatie</p>
+<p>OngeïsoleerdgasloosSubsidiegrensNieuwbouwstandaard</p>
+<p>Rc= 0,22Rc= 0,35Rc= 2,5Rc= 3,72Rc= 6,3Rc= 8,0</p>
+<p>Geen spouwSpouw90 tot 110 mm350mm</p>
+<p>BouwdeelIsolatieOppervlakRc-waardeBron</p>
+<p>Plat dak 1Ja4,4 m²0,86 m²K/WObservatie</p>
+<p>Schuin dak 1Ja38,9 m²2,50 m²K/WObservatie</p>
+<p>Totaal43,3 m²2,33 m²K/W</p>
+<p>5</p>
+<h3>Vloeren</h3>
+<p>Dit zijn vloeren die grenzen aan de grond of buitenlucht of een andere onverwarmde ruimte, zoals</p>
+<p>beganegrondvloeren.</p>
+<p>NietSpouwOndergrensRenovatie</p>
+<p>geïsoleerdisolatiegasloosSubsidiegrensstandaard</p>
+<p>Rc= 0,11Rc= 0,33Rc= 1,04Rc= 2,5Rc= 3,5Rc= 3,65</p>
+<p>GeenSpouw40mm90 tot 110mm140mm</p>
+<p>spouw</p>
+<p>BouwdeelIsolatieOppervlakRc-waardeBron</p>
+<p>Vloer 1Nee5,2 m²0,22 m²K/WObservatie</p>
+<p>Vloer 2Nee37,2 m²0,15 m²K/WObservatie</p>
+<p>Totaal42,4 m²0,16 m²K/W</p>
+<h3>Deuren</h3>
+<p>Hier staan alle deuren die grenzen aan de buitenlucht of een onverwarmde ruimte. Sommige</p>
+<p>deuren bestaan voor een groot deel uit glas. Als dit meer dan 65% van de oppervlakte is, dan</p>
+<p>rekenen we deur als een raam.</p>
+<p>U=3,4U=2,7U=2,0U=1,7</p>
+<p>OngeïsoleerdOngeïsoleerdGeïsoleerdGeïsoleerd</p>
+<p>BuitenluchtOnverwarmde ruimteBuitenluchtOnverwarmde ruimte</p>
+<p>BouwdeelIsolatieOppervlakU-waarde</p>
+<p>Deur 1Ongeïsoleerd2,9 m²3,40 W/(m²K)</p>
+<p>6</p>
+<h3>Glas</h3>
+<p>Bij het bepalen van de isolatiewaarde van ramen wordt gekeken naar het glas met het kozijn.</p>
+<p>Hieronder staan alle ramen en buitendeuren met veel glas, die grenzen aan de buitenlucht of een</p>
+<p>onverwarmde ruimte. Metalen kozijnen kunnen wel of niet thermisch onderbroken (TO / NTO) zijn.</p>
+<p>Een thermisch onderbroken kozijn heeft een betere isolatiewaarde. De schaal laat de indicatieve</p>
+<p>U-waarde zien voor ramen inclusief kozijn en de U-waarde voor alleen het glas.</p>
+<p>U=5,1 (5,8)U=2,9 (2,8)U=2,3 (1,8)U=2,0 (1.4)U=1,8 (1.1)U=1,4 (0.7)</p>
+<p>Enkel glasDubbel glasHRHR+HR++Vacuümglas</p>
+<p>SubsidiegrensTriple</p>
+<p>BouwdeelIsolatieKozijntypeOppervlakU-waarde</p>
+<p>Raam 1Enkel glasHout of kunststof0,6 m²5,10 W/(m²K)</p>
+<p>Raam 2Dubbel glasHout of kunststof14,8 m²2,90 W/(m²K)</p>
+<p>Totaal15,4 m²2,99 W/(m²K)</p>
+<p>7</p>
+<h1>Wat kun je verbeteren aan de woning?</h1>
+<p>In dit hoofdstuk presenteren we de maatregelen die het beste genomen kunnen worden in de</p>
+<p>woning. Let op: de combinatie van maatregelen kan leiden tot een beter resultaat dan de optelsom</p>
+<p>van alle losse maatregelen. Hierdoor kan de terugverdientijd van een pakket afwijken van de</p>
+<p>individuele maatregelen die zijn weergegeven in de onderstaande tabellen.</p>
+<h3>Isoleren is de eerste stap naar een energiezuinigere woning</h3>
+<p>lDe woning houdt de warmte beter vast. Je hebt dus minder energie nodig om het in de winter</p>
+<p>op temperatuur te houden en in de zomer blijft het juist koeler.</p>
+<p>lJe bespaart vaak meteen op je energiekosten. Na isolatie verbruikt een cv-ketel of een</p>
+<p>warmtepomp minder energie om de woning warm te houden. Dat scheelt kosten.</p>
+<p>lEen geïsoleerde woning heeft vaak een beter energielabel. Dat kan goed voor de waarde van</p>
+<p>de woning zijn.</p>
+<h3>Isolatiemaatregelen voor de woning</h3>
+<p>We hebben gekeken naar welke isolerende maatregelen het meest logisch zijn voor de woning. Kies</p>
+<p>je ervoor om één of meer maatregelen te laten uitvoeren? Dan kun je in aanmerking komen voor</p>
+<p>€500 isolatiebudget van Rabobank.</p>
+<p>In de tabel zie je de effecten van de verschillende isolatiemaatregelen en alle maatregelen samen.</p>
+<p>Wil je weten welke maatregelen je het beste als eerste kunt nemen of in welke volgorde je ze het</p>
+<p>beste kunt nemen? Bespreek dit dan met ons.</p>
+<p>Besparing</p>
+<p>MaatregelenInvesteringper jaarTVTEnergielabel</p>
+<p>Plat dak vernieuwen en voorzien van</p>
+<p>€ 1.600€ 2048 jaarD</p>
+<p>isolatie aan buitenzijde (Rc. 6,3)</p>
+<p>Gevels voorzien van isolatie aan</p>
+<p>€ 14.050€ 59020 jaarC</p>
+<p>binnenzijde (Rc. 5,2)</p>
+<p>Aanbrengen thermoskussens onder</p>
+<p>€ 1.680€ 2008 jaarD</p>
+<p>vloer (Rc. 5,0)</p>
+<p>Beglazing vervangen door HR++ glas in</p>
+<p>€ 4.110€ 5047 jaarD</p>
+<p>bestaand kozijnwerk (Uw. 1,8)</p>
+<p>Totaal€ 21.440€ 99018 jaarA</p>
+<p>8</p>
+<h3>Tip!</h3>
+<p>Wil je aan de slag met isolatie, maar kun je er nu niet veel geld aan uitgeven? Begin dan klein! Laat</p>
+<p>bijvoorbeeld één raam of muur isoleren. Zo loop je het isolatiebudget van Rabobank niet mis. En dit</p>
+<p>isolatiebudget van €500 dekt dan al een deel van de kosten.</p>
+<h3>Klaar met isoleren? Ga verder verduurzamen!</h3>
+<p>Als je alle isolatiemaatregelen hebt genomen, kun je daarna andere maatregelen nemen om de</p>
+<p>woning verder te verduurzamen. We hebben gekeken wat er nodig is om energielabelA of hoger te</p>
+<p>behalen. Een energielabel A of hoger kan je voordeel opleveren. Zo kom je misschien in aanmerking</p>
+<p>voorduurzaamheidskortingopjehypotheekrente.Meerweten?Bekijkdevoorwaardenop</p>
+<p>rabobank.nl/duurzaamheidskorting.</p>
+<p>In de tabel zie je de effecten van alle maatregelen die nodig zijn om energielabel A of hoger te</p>
+<p>behalen en alle maatregelen samen. Meer weten over de maatregelen? Bespreek ze met ons.</p>
+<p>Besparing</p>
+<p>MaatregelenInvesteringper jaarTVTEnergielabel</p>
+<p>Pakket isolatie€ 21.440€ 99018 jaarA</p>
+<p>Plaatsen ZR-roosters (6,5m') bij</p>
+<p>€ 940€ 1042 jaarD</p>
+<p>vervangen beglazing of kozijnen (A2a)</p>
+<p>Hybride warmtepomp bijplaatsen bij</p>
+<p>€ 6.530€ 56010 jaarB</p>
+<p>HR107-combiketel</p>
+<p>Zonnepanelen 6 stuks, 395WP per</p>
+<p>€ 3.510€ 0n.v.t.D</p>
+<p>paneel, hellend dak</p>
+<p>Totaal€ 32.410€ 1.18022 jaarA+++</p>
+<p>9</p>
+<h3>Ook buiten de woning kun je bijdragen aan duurzaamheid</h3>
+<p>Dit valt buiten dit energieadvies, maar misschien is het interessant voor je. De inrichting van jouw</p>
+<p>tuin heeft invloed op de verschillende planten en dieren in je omgeving en hoe goed je omgeving</p>
+<p>tegen klimaatverandering kan. Denk aan:</p>
+<p>lGroene daken of gevels</p>
+<p>lPlanten die van nature in ons land voorkomen</p>
+<p>lEen insectenvriendelijke tuin</p>
+<p>Deze keuzes helpen om hitte te verminderen, zorgen voor betere afwatering bij regen en dragen bij</p>
+<p>aan een gezonde leefomgeving voor planten en dieren. Meer weten? Kijk op Milieu centraal -</p>
+<p>Biodiversiteit en Milieu centraal - Klimaatadaptatie.</p>
+<h3>Persoonlijke toelichting van de adviseur</h3>
+<p>Energieprestatie Advies – Uw persoonlijk verbeterplan</p>
+<p>Uw woning heeft op dit moment een energielabel dat als startpunt dient voor verdere verbetering.</p>
+<p>Met de maatregelen in dit advies is een aanzienlijke labelsprong mogelijk. De stappen hieronder zijn</p>
+<p>praktisch, stapsgewijs uitvoerbaar en afgestemd op uw specifieke situatie.</p>
+<ol>
+<li>Isolatie van de gebouwschil</li>
+</ol>
+<p>Ik adviseer u om de woning na te isoleren. Dit kan via de volgende maatregelen:</p>
+<p>• Na-isolatie van het platte dak aan de buitenzijde</p>
+<p>• Na-isolatie van de gevels aan de binnenzijde</p>
+<p>• Vervanging van enkel- en dubbelglas door HR++-glas in bestaand kozijn</p>
+<p>• Aanvullen van de vloerisolatie met thermoskussens</p>
+<p>Door het dak, de gevels en de vloer na te isoleren én het glas te vervangen, vermindert u het</p>
+<p>energieverlies aanzienlijk. Wanneer meer dan 90% van de thermische schil goed geïsoleerd is, telt</p>
+<p>dit renovatiejaar mee als officieel renovatiemoment — wat gunstig is voor uw energielabel en</p>
+<p>mogelijke subsidies.</p>
+<p>10</p>
+<p>Toelichting gevels: hoewel spouwvulling een eenvoudige maatregel lijkt, is de spouw in uw woning</p>
+<p>nietbreedgenoegomvoldoendeisolatiewaardetebehalen.Daaromisna-isolatieaande</p>
+<p>binnenzijde van de gevels noodzakelijk.</p>
+<p>Toelichting vloer: de aanwezige vloerisolatie is onvoldoende. De koude die u ervaart via de vloer</p>
+<p>bevestigt dit. Door thermoskussens toe te voegen verbetert u zowel het energieprestatie als het</p>
+<p>wooncomfort aanzienlijk.</p>
+<ol start="2">
+<li>Hybride warmtepomp en zelfregelende roosters</li>
+</ol>
+<p>Ik adviseer een hybride warmtepomp van 4 kW in combinatie met uw bestaande cv-ketel. De</p>
+<p>warmtepomp neemt het grootste deel van de verwarmingsbehoefte voor zijn rekening; de cv-ketel</p>
+<p>schakelt alleen bij op koude dagen of bij piekverbruik.</p>
+<p>Een volledig elektrische warmtepomp zou ook mogelijk zijn, maar dat is in uw situatie waarschijnlijk</p>
+<p>minder comfortabel. Door de koude klachten van de vloer is het aannemelijk dat uw woning</p>
+<p>momenteel meer warmte vraagt dan een volledig elektrische warmtepomp bij lage temperaturen</p>
+<p>kan leveren. Een hybride warmtepomp werkt samen met uw bestaande radiatoren op hogere</p>
+<p>aanvoertemperatuur,watbeteraansluitbijdehuidigeverwarmingsinstallatieeneen</p>
+<p>comfortabeler resultaat geeft.</p>
+<p>Letbijdekeuzeopeenwarmtepompmétkwaliteitsverklaringdieaansluitbijdespecifieke</p>
+<p>warmtebehoefte van uw woning.</p>
+<p>Aanvullend adviseer ik het plaatsen van zelfregelende roosters (ZR-roosters) bij het vervangen van</p>
+<p>debeglazing.Dezeverbeterendeventilatieinuwwoningenbeperkentegelijkertijdhet</p>
+<p>warmteverlies.</p>
+<p>Aanpak: stap voor stap naar een beter label</p>
+<p>11</p>
+<p>Ik adviseer u de maatregelen in de volgende volgorde uit te voeren:</p>
+<ol>
+<li>Start met isolatie — begin bij het platte dak, de gevels en de vloer. Dit vormt de basis voor alle</li>
+</ol>
+<p>vervolgstappen en zorgt ervoor dat de 90%-regel voor het renovatiejaar wordt gehaald.</p>
+<ol start="2">
+<li>
+<p>Vervang de beglazing en plaats ZR-roosters — dit kan in één uitvoering worden meegenomen.</p>
+</li>
+<li>
+<p>Installeer de hybride warmtepomp van 4 kW — nu de schil goed geïsoleerd is, rendeert de</p>
+</li>
+</ol>
+<p>warmtepomp optimaal.</p>
+<p>Laat u bij elke stap begeleiden door een erkend installateur. Die kan voor uw specifieke situatie</p>
+<p>bepalen welke maatregelen technisch en financieel het meest haalbaar zijn.</p>
+<p>12</p>
+<h1>Hoe ga je beginnen met isoleren?</h1>
+<h3>Een installateur zoeken</h3>
+<p>Je hebt gelezen welke isolatiemaatregelen je kunt nemen voor de woning, wat ze kosten en wat je</p>
+<p>bespaart.Hetisaanjouomtebeslissenwatjewiltdoen.Besluitjeom(éénvan)de</p>
+<p>isolatiemaatregelen uit te laten voeren, zoek dan een installateur die daarmee kan helpen. Je kunt</p>
+<p>zelf online een bedrijf zoeken of familie of vrienden vragen of zij een bedrijf aanraden.</p>
+<p>Neem dit advies mee naar de installateur zodat die weet wat er moet gebeuren. In dit advies staat</p>
+<p>veel uitleg en technische informatie voor de installateur. Laat je adviseren door de installateur wat</p>
+<p>precies in de woning mogelijk is. Als jullie het eens zijn over wat er gaat gebeuren en de kosten, dan</p>
+<p>maakt de installateur een afspraak om de werkzaamheden uit te voeren.</p>
+<h3>Waar moet je op letten als je een installateur kiest?</h3>
+<p>lKies voor (isolatie)materiaal met een kwaliteitsverklaring geregistreerd bij BCRG. Dan weet je</p>
+<p>zeker dat het materiaal op de beset mogelijke manier meetelt voor je energielabel.</p>
+<p>lZorg dat de installateur bij na-isolatie van de spouwmuren één van de volgende keurmerken</p>
+<p>heeft: SKG IKOB, Insula-Certificatie of het KOMO Keurmerk.</p>
+<p>lZelf-isolatie is niet toegestaan om in aanmerking te komen voor het isolatiebudget van</p>
+<p>Rabobank.</p>
+<h3>Hulp nodig?</h3>
+<p>Rabobank helpt je graag verder. Met tips, een stappenplan en hulp om een</p>
+<p>installateur, lening of subsidie te vinden. Scan de QR-code of ga naar</p>
+<p>rabo.nl/isolatietips of scan deze QR-code met je telefoon.</p>
+<p>13</p>
+<h3>Denk na over ventilatie voordat je gaat isoleren</h3>
+<p>Een geïsoleerde woning tocht minder en wordt luchtdichter. Het is belangrijk om een geïsoleerde</p>
+<p>woning te ventileren. Dit is met name zo bij (oude) woningen zonder mechanische ventilatie. Als je</p>
+<p>ventileert, komt er schone lucht binnen en wordt vuile lucht en vocht afgevoerd. Zo houd je de</p>
+<p>luchtkwaliteit goed en krijg je geen vocht- en schimmelproblemen. Je kunt ook kiezen voor een</p>
+<p>mechanischventilatiesysteemomdeluchtkwaliteitteverbeteren.Bijvoorbeeldeen</p>
+<p>ventilatie-apparaat met warmteterugwinning. Dit apparaat zorgt steeds voor aanvoer van frisse</p>
+<p>lucht en afvoer van vuile lucht.</p>
+<h3>Isoleren met duurzame materialen</h3>
+<p>Je kunt natuurlijke isolatiematerialen gebruiken om de woning te isoleren. Bijvoorbeeld hout,</p>
+<p>hennep, stro, vlas, gerecycled katoen of schapenwol. Deze materialen hebben goede thermische</p>
+<p>eigenschappen en dragen bij aan een prettig binnenklimaat. Ze zijn milieuvriendelijker omdat de</p>
+<p>natuur ze kan afbreken. Wil je weten of je de woning kunt isoleren met natuurlijke materialen? Vertel</p>
+<p>het ons als we dit rapport bespreken. We kijken graag met je naar de mogelijkheden en de kosten.</p>
+<p>Goed om te weten: Sinds 1 januari 2024 zijn er extra subsidies als je isoleert met natuurlijke</p>
+<p>materialen. Je vindt hierover meer informatie bij het onderwerp 'klimaat en energie' op de website</p>
+<p>van de Rijksdienst voor Ondernemend Nederland.</p>
+<h3>Houd rekening met dieren</h3>
+<p>In spouwmuren en onder het dak van de woning leven vaak dieren, soms zonder dat je het weet.</p>
+<p>Bijvoorbeeld vleermuizen of huismussen. Voordat de woning wordt geïsoleerd, kan de installateur</p>
+<p>ervoor zorgen dat deze dieren wegvliegen en vervangende verblijfplaatsen krijgen. Meer weten? Kijk</p>
+<p>op natuurvriendelijkisoleren.nl.</p>
+<p>14</p>
+<h1>Wij helpen je graag. En de overheid en</h1>
+<h1>Rabobank ook</h1>
+<h3>Uitleg over dit adviesrapport</h3>
+<p>We lichten dit energieadvies graag aan toe in een gesprek. Wij nemen contact op om een afspraak</p>
+<p>in te plannen.</p>
+<p>AdviesbureauEnven</p>
+<p>AdviseurT Mebele</p>
+<p>Telefoonnummer085 - 800 4445 (ook WhatsApp)</p>
+<p>Emaillabel@sobolt.com</p>
+<p>Registratienummer energielabel863323807</p>
+<p>Registratienummer advies80512501</p>
+<h3>De overheid vindt isolatie belangrijk</h3>
+<p>Misschien weet u dat de overheid internationale afspraken heeft gemaakt om de negatieve</p>
+<p>gevolgenvanklimaatveranderingtegentegaan.Eénvandieafsprakenisdatin2050alle</p>
+<p>woningen in ons land van het gas af moeten zijn. Daarom wil de overheid dat alle woningen in 2030</p>
+<p>goed geïsoleerd zijn.</p>
+<p>De overheid vindt isolatie belangrijk</p>
+<p>Jekuntookeensubsidievandeoverheidgebruikenomdewoningteverduurzamen,de</p>
+<p>zogenaamde Investerings Subsidie Duurzame Energie en energiebesparing (ISDE). Je krijgt dan</p>
+<p>geld terug nadat je de woning hebt laten isoleren. Deze subsidie is er naast het isolatiebudget van</p>
+<p>Rabobank.Kijkvoormeerinformatieendevoorwaardenbijhetonderwerp'subsidie-en</p>
+<p>financieringswijzer' op de website van de Rijksdienst voor Ondernemend Nederland. Afhankelijk van</p>
+<p>je situatie en waar je woont, kom je misschien in aanmerking voor meer subsidies. Kijk daarvoor in</p>
+<p>de subsidiewijzer van Milieu Centraal.</p>
+<p>15</p>
+<p>Extra subsidie voor milieuvriendelijk isolatiemateriaal</p>
+<p>Het gebruik van milieuvriendelijk isolatiemateriaal wordt aangemoedigd. Je krijgt vanuit ISDE een</p>
+<p>bonus als je kiest voor 'biobased' isolatiemateriaal. Biobased isolatiemateriaal heeft een duurzame</p>
+<p>oorsprong, een milieuvriendelijk productieproces en is goed te recyclen of te verwerken als afval.</p>
+<p>Deze materialen voldoen aan strenge controles op belangrijke duurzaamheidseisen. Biobased</p>
+<p>materialen zijn vanwege deze eisen vaak duurder dan niet-duurzame isolatiematerialen. De bonus</p>
+<p>zorgt ervoor dat deze materialen toegankelijk worden om je woning mee te isoleren.</p>
+<h3>Isolatiebudget van Rabobank</h3>
+<p>Met het energieadvies dat je nu hebt gekregen, weet je wat je nog kunt isoleren in je woning. En met</p>
+<p>het isolatiebudget levert Rabobank graag een bijdrage in de kosten.</p>
+<p>Let op: de voorwaarden voor het isolatiebudget verschillen per aanmeldmoment. Kijk voor meer</p>
+<p>informatie over de voorwaarden op: rabobank.nl/vooruit.</p>
+<p>Besluit je niet te isoleren, geen probleem. Het energielabel en energieadvies blijven gratis voor jou.</p>
+<p>Aangemeld vóór 1 februari 2026</p>
+<p>En ben je van plan (één of meer) isolatiemaatregelen uit het advies uit te laten voeren? Dan kun je</p>
+<p>het isolatiebudget ontvangen als je deze stappen volgt:</p>
+<p>lZoek een aannemer of installateur en laat de woning isoleren voor 31-12-2026.</p>
+<p>lZorg dat je voor minimaal €500 je vloeren, dak, muren, deuren of ramen laat isoleren.</p>
+<p>lZorg ervoor dat je foto's maakt van de werkzaamheden en het isolatiemateriaal. Die heb je ook</p>
+<p>nodig voor de ISDE subsidieaanvraag.</p>
+<p>lMeld in je persoonlijke dossier bij Sobolt-Enven of in het Hypotheekoverzicht in Rabo Online</p>
+<p>Bankieren dat de werkzaamheden klaar zijn.</p>
+<p>lVoeg binnen 4 weken de factuur en foto's van de werkzaamheden en isolatiemateriaal toe aan</p>
+<p>je persoonlijke dossier. Je ontvangt hierover een email van Sobolt-Enven.</p>
+<p>lDe energieadviseur kijkt of alles in orde is en of je een ander energielabel krijgt.</p>
+<p>lJe krijgt bericht van Rabobank dat je het isolatiebudget krijgt uitbetaald.</p>
+<p>16</p>
+<p>Aangemeld vanaf 1 februari 2026</p>
+<p>Dan kun je in aanmerking komen voor een isolatiebudget van € 500, zolang dit beschikbaar is (op</p>
+<p>= op). Als het budget op het moment van aanvragen op is, dan kun je geen isolatiebudget meer</p>
+<p>aanvragen. Hierover zullen wij op tijd communiceren. Wil je het isolatiebudget aanvragen, volg dan</p>
+<p>deze stappen:</p>
+<p>lZoek een aannemer of installateur en laat de woning isoleren voor 1 juni 2027</p>
+<p>lZorg dat je voor minimaal €500 je vloeren, dak, muren, deuren of ramen laat isoleren.</p>
+<p>lZorg ervoor dat je foto's maakt van de werkzaamheden en het isolatiemateriaal. Die heb je ook</p>
+<p>nodig voor de ISDE subsidieaanvraag.</p>
+<p>lMeld in je persoonlijke dossier bij Sobolt-Enven of in het Hypotheekoverzicht in Rabo Online</p>
+<p>Bankieren dat de werkzaamheden klaar zijn.</p>
+<p>lVoeg binnen 4 weken de factuur en foto's van de werkzaamheden en isolatiemateriaal toe aan</p>
+<p>je persoonlijke dossier. Je ontvangt hierover een email van Sobolt-Enven.</p>
+<p>lDe energieadviseur kijkt of alles in orde is en of je een ander energielabel krijgt.</p>
+<p>lJe krijgt bericht van Rabobank dat je het isolatiebudget krijgt uitbetaald.</p>
+<h3>Duurzaamheidskorting op je hypotheekrente</h3>
+<p>HeeftdewoningminimaalenergielabelAindelandelijkedatabaseEP-Online?Dankomje</p>
+<p>misschieninaanmerkingvoorDuurzaamheidskortingopjehypotheekrente.Dezeontvangje</p>
+<p>automatischvanRabobank.Meerinformatieleesjeindevoorwaardenop</p>
+<p>rabobank.nl/duurzaamheidskorting</p>
+<h3>Goed om te weten</h3>
+<p>lJe ontvangt het isolatiebudget alleen als je voldoet aan alle voorwaarden.</p>
+<p>lDe isolatiewerkzaamheden moeten worden uitgevoerd door een installateur; zelf uitvoeren</p>
+<p>mag niet.</p>
+<p>17</p>
+<h3>Wat je nodig hebt voor een vernieuwd energielabel en isolatiebudget</h3>
+<p>Om een vernieuwd energielabel en het isolatiebudget aan te vragen, is het nodig om te laten zien</p>
+<p>wat je precies verbeterd hebt aan je woning. Ook als je subsidie van de overheid wilt aanvragen. Je</p>
+<p>hebt nodig:</p>
+<p>lFoto's van de werkzaamheden</p>
+<p>lFactuur van de werkzaamheden</p>
+<p>lEventueel een offerte van de werkzaamheden</p>
+<p>Kijk voor meer informatie op: rabobank.nl/actualisatie.</p>
+<h3>Zelf isoleren of verduurzamen</h3>
+<p>Als je zelf gaat isoleren, krijg je geen isolatiebudget en vaak geen subsidie van de overheid. Je kunt</p>
+<p>wel een vernieuwd energielabel aanvragen als je klaar bent. Hiervoor volg je dezelfde stappen als</p>
+<p>klanten die de isolatie door een aannemer of installateur laten doen. Zorg dat je (het aanbrengen</p>
+<p>van) isolatiemateriaal duidelijk op de foto zet en bewaar de facturen / bonnetjes.</p>
+<p>18</p>
+<h1>Bijlage I. Algemene gegevens</h1>
+<p>Het maatwerkadvies heeft betrekking op de woning met onderstaande gegevens.</p>
+<p>Datum woningbezoek23 april 2026</p>
+<p>Versienummer applicatie11.2.3</p>
+<p>Versienummer rekenkern1.5</p>
+<p>StraatNessestraat</p>
+<p>Nummer64</p>
+<p>Postcode3312 NT</p>
+<p>PlaatsDordrecht</p>
+<p>Bouwjaar woning1931</p>
+<p>Gebruiksoppervlakte80 m²</p>
+<p>Huidig geregistreerd energielabelD</p>
+<p>EP1: Energiebehoefte206 kWh/m² per jaar</p>
+<p>EP2: Primair fossiel verbruik290 kWh/m² per jaar</p>
+<p>EP3: Hernieuwbare energie0 %</p>
+<p>Rabobank</p>
+<p>OpdrachtgeverAfdeling Duurzaam Wonen</p>
+<p>088-722 66 00</p>
+<p>20</p>
+<h1>Bijlage II. Waarop hebben we dit energieadvies</h1>
+<h1>gebaseerd?</h1>
+<p>We hebben het energielabel en het energieadvies opgesteld in opdracht van Rabobank. Samen</p>
+<p>met Rabobank hebben we twee verduurzamingsscenario's bepaald. Deze mogelijkheden sluiten</p>
+<p>aan bij de meest voorkomende wensen.</p>
+<p>Over het energielabel</p>
+<p>lVoor het energielabel bepalen we hoeveelheden van bouw- en installatiedelen. Hiermee</p>
+<p>berekenen we het theoretisch verlies in kWh per jaar per m² gebruiksoppervlakte.</p>
+<p>lDe EP1 geeft de berekende energiebehoefte per jaar weer in kWh per m² gebruiksoppervlakte.</p>
+<p>De EP2 is het berekende primair fossiele energieverbruik per jaar in kWh per m² en de EP3 is het</p>
+<p>berekende aandeel hernieuwbare energie in procenten. Denk hierbij aan de energie die wordt</p>
+<p>opgewektdoorzonnepanelenofeenwarmtepomp.DeEP1,deEP2endeEP3bepalen</p>
+<p>gezamenlijk het energielabel.</p>
+<p>Over het energieadvies</p>
+<p>lVoor de berekeningen in het energieadvies gaan we uit van een standaard energieverbruik en</p>
+<p>standaard bewonersgedrag. Jouw energiegebruik is misschien anders.</p>
+<p>lVoor het berekenen van investeringskosten maken we gebruik van kostenkentallen. Voor de</p>
+<p>energietarievenhanterenwedetarievenvanMilieuCentraal.Dezewordenelkkwartaal</p>
+<p>bijgewerkt. De kosten van zowel investeringen als besparingen kunnen dus afwijken van de</p>
+<p>werkelijke kosten. Dit kan invloed hebben op de berekende terugverdientijden.</p>
+<p>lVoor zonnepanelen gaan we uit van 0% saldering, echter is salderen nog mogelijk tot en met</p>
+<ol start="2026">
+<li></li>
+</ol>
+<p>lWehoudenrekeningmeteenindexeringvan(energie-)prijzenvan2%perjaar.Voor</p>
+<p>rentelasten zijn we uitgegaan van 0%.</p>
+<p>lBij de berekening van de terugverdientijd houden we geen rekening met het isolatiebudget</p>
+<p>van Rabobank en subsidies van de overheid.</p>
+<p>lBij de berekening van de terugverdientijd van zonnepanelen houden we geen rekening met de</p>
+<p>kosten die je betaalt als je stroom die je opwekt met zonnepanelen teruglevert aan het net.</p>
+<p>lInditadvieshoudenwerekeningmetderichtlijnenvanRabobank.Dezevragenom</p>
+<p>isolatiemaatregelen voor constructies waar de Rc-waarde minder is dan 2,0 m²K/W. Het kan</p>
+<p>21</p>
+<p>voorkomen dat de adviseur afwijkt van deze richtlijn. Dit kan bijvoorbeeld komen doordat: er al</p>
+<p>isolatie aanwezig is; de constructie beperkt ruimte biedt (zoals bij een smalle spouw); omdat</p>
+<p>verdere verbetering niet rendabel is. In deze gevallen adviseren we de maximaal haalbare</p>
+<p>verbetering binnen de bestaande mogelijkheden.</p>
+<p>Als je besluit te isoleren</p>
+<p>lAls we een bepaald type installatie of een bepaalde isolatiewaarde adviseren, is dit geen</p>
+<p>definitief voorstel of offerte. Ga hiervoor altijd in gesprek met de installateur of aannemer.</p>
+<p>lDe precieze kosten van de isolatiemaatregelen kunnen anders zijn dan in dit advies genoemd.</p>
+<p>Bijvoorbeeldalstijdensdeuitvoeringvandewerkzaamhedenblijktdatnietallemuren</p>
+<p>spouwmuren zijn.</p>
+<p>lAls de geadviseerde maatregelen anders worden uitgevoerd, dan kan het energielabel ook</p>
+<p>anders zijn. Het energielabel kan ook anders zijn doordat wetten en regels veranderen of door</p>
+<p>aanpassingen in berekeningen.</p>
+<p>lHet energieadvies geeft geen garantie op het krijgen van het isolatiebudget van Rabobank of</p>
+<p>subsidie van de overheid.</p>
+<p>Over kosten, normen, bewaartermijn en aansprakelijkheid</p>
+<p>lDekostenvoorditenergieadviesenderegistratiekostenvanhetenergielabelzijnvoor</p>
+<p>Rabobank.</p>
+<p>lVoor zowel het energielabel als het energieadvies hebben we de berekeningen uitgevoerd op</p>
+<p>basis van de NTA8800 en de ISSO-publicaties 82.1 en 82.2.</p>
+<p>lWebewarenonzeopnamegegevens,tekeningenenfoto'sdigitaal.Webewarendeze</p>
+<p>gegevens 15 jaar. Je gaat ermee akkoord dat we die gegevens kunnen doorgeven aan de</p>
+<p>overheid en de organisatie die onze kwaliteit waarborgt. Als er een controle bij ons plaatsvindt,</p>
+<p>geef je ons en die organisatie nog een keer akkoord.</p>
+<p>lWehebbenhetenergielabelenhetenergieadviesmetzorgopgesteld.Wijzijnniet</p>
+<p>aansprakelijkheid voor eventuele schade door onjuistheid of onvolledigheid van dit rapport.</p>
+<p>22</p>
+<h3>Waar hebben we mee gerekend</h3>
+<p>Voor de berekeningen in het energieadvies gaan we uit van een standaard energieverbruik en</p>
+<p>standaard bewonersgedrag. Voor de energietarieven hanteren we de tarieven van Milieu Centraal.</p>
+<p>Deze worden elk kwartaal bijgewerkt. De kosten van zowel investeringen als besparingen kunnen</p>
+<p>dus afwijken van de werkelijke kosten. Dit kan invloed hebben op de berekende terugverdientijden.</p>
+<p>Energieprijzen inclusief BTWPer eenheidVastrecht (per jaar)</p>
+<p>Tarief elektriciteit (kWh)€ 0,37€ 403,19</p>
+<p>Terugleveren tot salderingsgrens (kWh)€ 0,37</p>
+<p>Terugleveren boven salderingsgrens (kWh)€ 0,00</p>
+<p>Percentage dat gesaldeerd mag worden (%)0%</p>
+<p>Tarief gas (m³)€ 1,45€ 284,60</p>
+<p>Tarief warmtenet (GJ)€ 41,00€ 236,80</p>
+<p>Koudenet (GJ)€ 21,00€ 0,00</p>
+<p>Vermindering energiebelasting€ 596,85</p>
+<p>Uitgangspunten berekening terugverdientijden</p>
+<p>Jaarlijkse rente op investering0,0%</p>
+<p>Jaarlijkse toename energiekosten2,0%</p>
+<p>23</p>
+<h1>Bijlage III. Subsidie &amp; financiering</h1>
+<p>Voor een aantal van de geadviseerde maatregelen kan mogelijk subsidie worden aangevraagd.</p>
+<p>De subsidie- en financieringsmogelijkheden staan hieronder aangegeven.</p>
+<p>ISDE Subsidie voor verduurzaming van de woning</p>
+<p>Met de Investerings Subsidie Duurzame Energie (ISDE) kan er subsidie worden aangevraagd voor</p>
+<p>onder andere isolatie, glas, een warmtepomp of zonneboiler. Het subsidiebedrag is afhankelijk van</p>
+<p>het type- en het aantal verduurzamingsmaatregelen dat je gaat doorvoeren. Binnen de ISDE komt</p>
+<p>er een bonus om het gebruik van biobased isolatiematerialen aan te moedigen. Meer informatie</p>
+<p>over de hoogte van de subsidiebedragen en de verdere voorwaarden staan op de site van de RVO.</p>
+<p>Energiesubsidiewijzer van Milieu Centraal</p>
+<p>Bepaalde verduurzamingssubsidies zijn afhankelijk van jouw situatie of woonplaats. De overheid</p>
+<p>heeft een overzichtelijke subsidiewijzer opgezet zodat je eenvoudig kan kijken voor welke subsidies</p>
+<p>je in aanmerking kan komen. Kijk hiervoor op de site van Milieu Centraal.</p>
+<p>Energiebespaarlening</p>
+<p>Deenergiebespaarleningiseenleningwaarmeejeenergiebesparendemaatregelenkan</p>
+<p>financieren. Er kan tussen de € 1.000 en € 28.000 worden geleend, de rente bedraagt momenteel</p>
+<p>4,3%. Voor lagere inkomens is de rente momenteel 0%. Voorwaarde is dat je eigenaar en bewoner</p>
+<p>bent van de woning die je gaat verduurzamen. Meer informatie over de lening en de voorwaarden</p>
+<p>staan op de site van het warmtefonds.</p>
+<p>Duurzaamheidskorting</p>
+<p>Wanneer de woning een energielabel A of beter heeft ontvangen (geregistreerd in de landelijke</p>
+<p>overheidsdatabase EP-Online) dan kom je misschien in aanmerking voor duurzaamheidskorting.</p>
+<p>Deze ontvang je dan automatisch. Bekijk voor meer informatie de voorwaarden.</p>
+<p>24</p>
+</div></main></div><script>
+document.addEventListener('click',function(e){
+  var t=e.target.closest('#tree .dir>button');
+  if(t){t.parentElement.classList.toggle('open');}
+});
+function expandTo(el){
+  var p=el.closest('.dir');
+  while(p){p.classList.add('open');p=p.parentElement.closest('.dir');}
+  if(el.scrollIntoView)el.scrollIntoView({block:'center'});
+}
+var act=document.querySelector('#tree a.active');
+if(act)expandTo(act);
+document.getElementById('toggle').addEventListener('click',function(){
+  var s=document.getElementById('sidebar');
+  s.style.display=(s.style.display==='none')?'':'none';
+});
+// Mermaid (V4): diagramen laden vanaf de eigen server, met fallback naar platte code.
+(function(){
+  var mms=document.querySelectorAll('pre.mermaid');
+  if(!mms.length)return;
+  function fallback(){
+    mms.forEach(function(el){el.setAttribute('data-fallback','1');});
+  }
+  var s=document.createElement('script');
+  s.src='../assets/mermaid.min.js';
+  s.onerror=fallback;
+  s.onload=function(){
+    try{
+      var dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+      mermaid.initialize({startOnLoad:false,theme:dark?'dark':'default'});
+      mermaid.run({querySelector:'pre.mermaid'}).catch(fallback);
+    }catch(e){fallback();}
+  };
+  document.head.appendChild(s);
+})();
+</script></body></html>

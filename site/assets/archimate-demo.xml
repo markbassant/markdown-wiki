@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="model1">
+  <name xml:lang="en">Demo model</name>
+  <elements>
+    <element identifier="klant" xsi:type="BusinessActor"><name xml:lang="en">Klant</name></element>
+    <element identifier="bestelproces" xsi:type="BusinessProcess"><name xml:lang="en">Bestelproces</name></element>
+    <element identifier="bestelservice" xsi:type="ApplicationComponent"><name xml:lang="en">Bestelservice</name></element>
+    <element identifier="besteldb" xsi:type="TechnologyNode"><name xml:lang="en">Besteldatabase</name></element>
+  </elements>
+  <relationships>
+    <relationship identifier="rel1" source="klant" target="bestelproces" xsi:type="TriggeringRelationship"><name xml:lang="en">start</name></relationship>
+    <relationship identifier="rel2" source="bestelproces" target="bestelservice" xsi:type="UsedByRelationship"/>
+    <relationship identifier="rel3" source="bestelservice" target="besteldb" xsi:type="UsedByRelationship"/>
+  </relationships>
+  <views>
+    <view identifier="view1" xsi:type="Diagram" viewpoint="Layered">
+      <name xml:lang="en">Demo view</name>
+      <node identifier="n1" elementRef="klant"><label>Klant</label><bounds x="40" y="40" width="120" height="55"/></node>
+      <node identifier="n2" elementRef="bestelproces"><label>Bestelproces</label><bounds x="220" y="40" width="120" height="55"/></node>
+      <node identifier="n3" elementRef="bestelservice"><label>Bestelservice</label><bounds x="220" y="160" width="120" height="55"/></node>
+      <node identifier="n4" elementRef="besteldb"><label>Besteldatabase</label><bounds x="220" y="280" width="120" height="55"/></node>
+      <connection identifier="c1" relationshipRef="rel1" source="n1" target="n2"/>
+      <connection identifier="c2" relationshipRef="rel2" source="n2" target="n3"/>
+      <connection identifier="c3" relationshipRef="rel3" source="n3" target="n4"/>
+    </view>
+  </views>
+</model>

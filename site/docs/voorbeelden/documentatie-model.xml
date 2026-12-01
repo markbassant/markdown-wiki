@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="model-docs">
+  <name xml:lang="en">Documentatie-model</name>
+  <elements>
+    <element identifier="auteur" xsi:type="BusinessActor"><name xml:lang="en">Auteur</name></element>
+    <element identifier="schrijven" xsi:type="BusinessProcess"><name xml:lang="en">Documentatie schrijven</name></element>
+    <element identifier="wiki" xsi:type="ApplicationComponent"><name xml:lang="en">markdown-wiki</name></element>
+    <element identifier="renderer" xsi:type="ApplicationService"><name xml:lang="en">Renderen pagina's</name></element>
+    <element identifier="webserver" xsi:type="TechnologyNode"><name xml:lang="en">Lokale webserver</name></element>
+  </elements>
+  <relationships>
+    <relationship identifier="r1" source="auteur" target="schrijven" xsi:type="TriggeringRelationship"><name xml:lang="en">start</name></relationship>
+    <relationship identifier="r2" source="schrijven" target="wiki" xsi:type="UsedByRelationship"/>
+    <relationship identifier="r3" source="wiki" target="renderer" xsi:type="UsedByRelationship"/>
+    <relationship identifier="r4" source="wiki" target="webserver" xsi:type="AssignmentRelationship"/>
+  </relationships>
+  <views>
+    <view identifier="view1" xsi:type="Diagram" viewpoint="Layered">
+      <name xml:lang="en">Documentatieproces</name>
+      <node identifier="n1" elementRef="auteur"><label>Auteur</label><bounds x="40" y="40" width="120" height="55"/></node>
+      <node identifier="n2" elementRef="schrijven"><label>Documentatie schrijven</label><bounds x="220" y="40" width="150" height="55"/></node>
+      <node identifier="n3" elementRef="wiki"><label>markdown-wiki</label><bounds x="220" y="160" width="120" height="55"/></node>
+      <node identifier="n4" elementRef="renderer"><label>Renderen pagina's</label><bounds x="400" y="160" width="150" height="55"/></node>
+      <node identifier="n5" elementRef="webserver"><label>Lokale webserver</label><bounds x="220" y="280" width="150" height="55"/></node>
+      <connection identifier="c1" relationshipRef="r1" source="n1" target="n2"/>
+      <connection identifier="c2" relationshipRef="r2" source="n2" target="n3"/>
+      <connection identifier="c3" relationshipRef="r3" source="n3" target="n4"/>
+      <connection identifier="c4" relationshipRef="r4" source="n3" target="n5"/>
+    </view>
+  </views>
+</model>

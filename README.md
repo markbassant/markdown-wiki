@@ -119,4 +119,4 @@ De server serveert bestanden uit `assets/` op `/assets/<bestand>` (JS, CSS, XML,
 - **V10** ✅: tweede editor naar keuze: Toast UI Editor (MIT, lokaal, Nederlandse interface, donker thema) naast EasyMDE, wisselbaar via de editorbalk
 - **V11** ✅: docx naar markdown: knop op docx-pagina's converteert in de browser (mammoth, lokaal) en opent het nieuwe `naam.md` direct in de editor
 - **V12** ✅: PDF-viewerpagina's met pdf.js (lokaal, incl. worker) plus dezelfde knop Markdown-versie maken via tekstextractie
-- **Idee voor later**: export als statische site
+- **V13** ✅: knop 🌐 Statische site: genereert de complete wiki als zelfstandige website in de buurmap `site/` (relatieve links, assets mee, client-side zoeken via `zoek.html`)

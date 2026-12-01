@@ -61,4 +61,12 @@ Code-blokken met taal `mermaid` worden in de browser gerenderd met lokaal meegel
 - Opties: `--branch <naam>` en `--refresh <sec>` (periodiek pullen)
 - **Zonder pad-argument is `repos/` de standaard wiki-root**
 
+## Statische site genereren (V13)
+
+- De knop **🌐 Statische site** in de paginabalk (route `/export`) schrijft de hele wiki als zelfstandige website naar de **buurmap `site/`** naast de wiki-root
+- Elke markdown-pagina wordt een `.html`-bestand; mappen krijgen een `index.html`-overzicht (een bestaande `index.md` heeft voorrang); bijlagen (pdf/docx/xlsx/xml) worden gekopieerd met hun viewerpagina ernaast (`naam.pdf.html`); `assets/` gaat mee, dus de site werkt ook offline
+- Alle interne links worden herschreven naar **relatieve paden**, zodat de map overal werkt: van schijf, maar ook op elk webadres zonder server
+- Editknoppen en de docx/pdf-conversieknop vervallen (die hebben de server nodig); het zoekveld wordt een link naar `zoek.html`, een client-side zoekpagina met inline index (`zoekdata.js`) die ook vanaf schijf werkt
+- Een nieuwe export vervangt de vorige `site/`-map volledig; de bronmap wordt nooit aangeroerd
+
 Zie [Installatie](/page/docs/installatie.md) voor de start-commando's.
