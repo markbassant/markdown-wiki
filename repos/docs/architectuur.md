@@ -5,6 +5,7 @@
 - Eén Rust-binary die tegelijk HTTP-server en wiki-renderer is
 - **Geen frameworks**: de HTTP-server is gebouwd met alleen de Rust-standaardbibliotheek (`std::net`), één externe afhankelijkheid: [pulldown-cmark](https://crates.io/crates/pulldown-cmark) 0.12 voor markdown-rendering
 - Volledig lokaal: de server luistert alleen op `127.0.0.1` en heeft geen internet nodig
+- De broncode is modulair opgebouwd: `main.rs` (opstart + request-router `handle`), `model.rs` (datastructuur + scan van de wikimap), `util.rs` (encoding, pad-validatie, formulieren), `http.rs` (verbindingen), `markdown.rs` (rendering), `pages.rs` (HTML-schillen), `git.rs`, `search.rs`, `export.rs` en `import.rs`
 
 ## Verwerking per verzoek
 
